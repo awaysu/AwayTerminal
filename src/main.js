@@ -20,6 +20,8 @@ import { listen } from '@tauri-apps/api/event';
 
 import { bridgeReady, launchReady, log, createSession } from './bridge.js';
 import { loadAppFonts, fontReady } from './appfonts.js';
+import { createGlPool } from './glpool.js';
+import { keepScrollOnClear } from './scrollkeep.js';
 import { loadAdapter as loadImeAdapter, engineInfo } from './ime/detect.js';
 import { initTabBar, currentTabState, askYesNo, showInfo, showUrlMenu, toast } from './tabbar.js';
 import { T, fmt } from './strings.js';
@@ -50,7 +52,7 @@ window.SerializeAddon = { SerializeAddon };
 // 再一行接上。細節與決定過程在 `docs/PLATFORM-UNIX.md`。
 let rendererReported = false;
 
-/** 目前實際用的渲染器（關於頁顯示、`report_renderer` 回報）。 */
+/** 沒走 WebGL 名額管理時（偏好設成 DOM／canvas）實際用的渲染器。 */
 let activeRenderer = 'DOM';
 
 /** `T{json}` 送來的偏好（`auto`／`webgl`／`canvas`／`dom`）。 */
@@ -62,16 +64,28 @@ function rendererPlan(pref) {
   return ['webgl', 'canvas', 'dom'];
 }
 
+// WebGL context 的名額管理（2.1.11，細節在 glpool.js）：瀏覽器一頁最多 16 個 WebGL context，
+// 而關掉的分頁不會馬上把名額還回來——累計開到第 17 個分頁，開最久的那個畫面就被收回、
+// 凍住 3 秒後永遠退回 DOM。現在由 pool 負責釋放、限量、被收回時立刻復原。
+// 看得見的 pane 換了繪製方式（DOM↔WebGL 格寬不同）要重新 fit：terminal.js 聽 window 的
+// resize（rAF → refit + settleBottoms），送一個就好，不必為此改它。
+let glPool = null;
+function pool() {
+  if (!glPool) {
+    glPool = createGlPool({
+      WebglAddon,
+      log,
+      root: document.getElementById('terminals') || document.body,
+      onSwap: () => window.dispatchEvent(new Event('resize')),
+    });
+  }
+  return glPool;
+}
+
 function tryWebgl(term, id) {
-  const webgl = new WebglAddon();
-  webgl.onContextLoss(() => {
-    // 休眠喚醒／驅動重置：卸載 addon，xterm 自動退回 DOM 渲染
-    console.warn('[AwayTerminal] WebGL context lost, falling back to DOM renderer');
-    log(`[AwayTerminal] pane ${id} WebGL context lost → 退回 DOM 渲染`);
-    webgl.dispose();
-    activeRenderer = 'DOM (context lost)';
-  });
-  term.loadAddon(webgl);
+  pool().attach(term, id);
+  // 名額滿了、等顯示時才掛的不算失敗；從來沒成功過＝這台機器開不了 WebGL → 往下退
+  if (pool().unsupported()) throw new Error('WebGL 無法使用');
   return 'WebGL';
 }
 
@@ -98,6 +112,12 @@ window.AwayWebgl = function (term, id) {
   }
   activeRenderer = renderer;
   console.log('[AwayTerminal] renderer =', renderer);
+  // 捲上去看舊訊息時程式清掉 scrollback 重印 → 留在原位，不被丟到最上面（細節在 scrollkeep.js）
+  try {
+    keepScrollOnClear(term);
+  } catch (e) {
+    log(`[AwayTerminal] pane ${id} keepScrollOnClear 掛不上：${e && e.message ? e.message : e}`);
+  }
   // IME adapter 的掛載點：terminal.js 只呼叫 AwayWebgl（AT2-2），所以在這裡順便套上
   // （BUG-AUDIT A5：原本 window.AwayIme 從沒被呼叫）。非同步、不等它，失敗它自己吞掉。
   if (window.AwayIme) window.AwayIme(term, id);
@@ -108,8 +128,8 @@ window.AwayWebgl = function (term, id) {
   return renderer;
 };
 
-/** 關於頁／診斷用：目前實際在用的渲染器。 */
-window.AwayActiveRenderer = () => activeRenderer;
+/** 關於頁／診斷用：目前實際在用的渲染器（走 WebGL 名額管理時問 pool：看得見的 pane 現在用什麼畫）。 */
+window.AwayActiveRenderer = () => (glPool && activeRenderer === 'WebGL' ? glPool.summary() : activeRenderer);
 
 // --- IME adapter（terminal.js 不動；`CLAUDE.md` 風險 1 解法 b）---
 //
