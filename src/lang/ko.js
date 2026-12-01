@@ -10,7 +10,7 @@ export default {
 
 
   // 工具列（舊版 tb.*）
-  'tb.new': '새 탭',
+  'tb.new': '로컬',
   'tb.powershell': 'PowerShell',
   'tb.terminal': 'Terminal',
   'tb.split': '창 분할',
@@ -52,12 +52,12 @@ export default {
   'tb.copy': '복사',
   'tb.paste': '텍스트로 붙여넣기',
   'tb.copyall': '전체 복사',
-  'tb.clear': '화면 지우기',
+  'tb.clear': '화면',
   'tb.page': '스크롤',
   'tip.copy': '선택한 텍스트 복사',
   'tip.paste': '클립보드 내용을 일반 텍스트로 터미널에 붙여넣기',
   'tip.copyall': '버퍼 전체 텍스트 복사',
-  'tip.clear': '화면 지우기',
+  'tip.clear': '화면 지우기/초기화',
   'tip.page': '화면 스크롤 (이전／다음 페이지, 맨 위／맨 아래)',
 
   // 翻頁下拉（舊版 page.*）
@@ -65,6 +65,9 @@ export default {
   'page.down': '다음 페이지',
   'page.top': '맨 위로',
   'page.bottom': '맨 아래로',
+  // 工具列「畫面 ▾」下拉
+  'screen.clear': '지우기',
+  'screen.reset': '초기화 (화면이 깨졌을 때)',
 
   // 終端機右鍵選單（舊版 ctx.*）
   'ctx.copy': '복사',
@@ -236,8 +239,9 @@ export default {
   'exit.title': 'AwayTerminal 종료',
   'exit.body': '프로그램을 종료할까요?',
   'exit.connected': '연결 중인 탭이 {0}개 있습니다 (SSH / Telnet / 시리얼 포트).',
-  // 文字逐字照舊版 Loc 的 exit.restore
-  'exit.restore': '다음 실행 때 현재 탭 복원 (화면 기록 포함)',
+  'exit.restore': '다음 실행 때 현재 탭 복원',
+  // 恢復分頁的子選項：沒勾＝只恢復分頁、不倒回畫面上的舊訊息
+  'exit.history': '다음 실행 때 이전 출력 포함',
   'exit.go': '종료',
   // {0} = 分頁數
   'restore.done': '{0}개 탭을 복원했습니다',
@@ -882,4 +886,17 @@ export default {
   'quota.updatedNow': '방금 업데이트됨',
   'quota.updatedAgo': '{0}분 전 업데이트',
   'quota.claudeNote': 'AwayTerminal에서 연 Claude Code만 여기를 업데이트합니다',
+  // 2.1.11：遠端 ▾（儲存的 SSH／Telnet）、內建 ADB 下載、網址懸停
+  'tb.remote': '원격',
+  'tip.remote': 'SSH/Telnet 연결과 저장된 연결',
+  'sd.save': '저장',
+  'remote.saved': '"원격"에 저장했습니다',
+  'remote.edit': '편집…',
+  'remote.delete': '삭제',
+  'remote.deleteConfirm': '저장된 연결 "{0}"을(를) 삭제할까요?',
+  'adb.downloading': 'ADB(platform-tools) 다운로드 중… {0}',
+  'adb.downloaded': 'ADB 다운로드 완료',
+  'adb.downloadFail': 'ADB 다운로드 실패: {0}',
+  'url.open': '열기',
+  'url.copy': '링크 복사',
 };

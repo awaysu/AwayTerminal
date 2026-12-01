@@ -18,14 +18,15 @@ import { T, fmt, elapsedText } from './strings.js';
 import { iconImg, kindIcon, setToolLabel } from './icons.js';
 import { createSession, log } from './bridge.js';
 import { initConns, openManager, currentConns, reload as reloadConns, detectReportText } from './conns.js';
-import { initConnDialog, openConnDialog } from './sshdlg.js';
+import { initConnDialog } from './sshdlg.js';
 import { initComDialog, openComDialog } from './comdlg.js';
 import { initMacro, runMacroForTab } from './macro.js';
 import { initCompose, openCompose } from './compose.js';
 import { initSettings } from './setdlg.js';
 import { initAbout } from './about.js';
 import { initRemoteDialog } from './remotedlg.js';
-import { initAdb, openAdb, isAdbConn } from './adb.js';
+import { initAdb, openAdb, openBuiltinAdb, isAdbConn } from './adb.js';
+import { initRemotes, openRemoteDialog } from './remotes.js';
 import {
   initAgentDialog,
   openAgentTeam,
@@ -1026,7 +1027,8 @@ function installStripEvents() {
 // ------------------------------------------------------------------ 選單
 
 function hideMenus() {
-  for (const m of [el.tabMenu, el.newMenu, el.pageMenu, el.termMenu, el.urlMenu, el.favsMenu, el.githubMenu]) {
+  hideUrlHover();
+  for (const m of [el.tabMenu, el.newMenu, el.remoteMenu, el.remoteItemMenu, el.pageMenu, el.screenMenu, el.termMenu, el.urlMenu, el.favsMenu, el.githubMenu]) {
     if (!m) continue;
     m.hidden = true;
     closeSubmenus(m);
@@ -1151,6 +1153,90 @@ export function showUrlMenu(url, x, y) {
   urlMenuFreshClick = true;
 }
 
+// --------------------------------------------- 網址懸停（2.1.11，使用者要求）
+//
+// 滑鼠停在終端機裡的 http/https 網址上 → 網址下方跳一個小框「開啟｜複製連結」。
+// terminal.js 的 WebLinksAddon `hover`／`leave` 呼叫 `window.AwayUrlHover`／`AwayUrlLeave`。
+// 離開網址後留一小段時間，讓滑鼠移得進小框；滑進小框就不收。
+
+let hoverUrl = '';
+let hoverHideTimer = 0;
+let hoverShowTimer = 0;
+
+function hideUrlHover() {
+  clearTimeout(hoverHideTimer);
+  clearTimeout(hoverShowTimer);
+  if (el.urlHover) el.urlHover.hidden = true;
+  hoverUrl = '';
+}
+
+function showUrlHover(url, ev) {
+  if (!el.urlHover || !/^https?:\/\//i.test(url || '')) return;
+  clearTimeout(hoverHideTimer);
+  clearTimeout(hoverShowTimer);
+  const x = ev && typeof ev.clientX === 'number' ? ev.clientX : 0;
+  const y = ev && typeof ev.clientY === 'number' ? ev.clientY : 0;
+  // 稍等一下才出現：滑鼠只是掃過去不要一直閃
+  hoverShowTimer = setTimeout(() => {
+    hoverUrl = url;
+    const box = el.urlHover;
+    box.hidden = false;
+    box.style.left = '0px';
+    box.style.top = '0px';
+    const r = box.getBoundingClientRect();
+    let left = x - 12;
+    let top = y + 14;
+    if (left + r.width > window.innerWidth - 4) left = window.innerWidth - r.width - 4;
+    if (top + r.height > window.innerHeight - 4) top = y - r.height - 10;
+    box.style.left = `${Math.max(4, left)}px`;
+    box.style.top = `${Math.max(4, top)}px`;
+  }, 250);
+}
+
+function leaveUrlHover() {
+  clearTimeout(hoverShowTimer);
+  clearTimeout(hoverHideTimer);
+  hoverHideTimer = setTimeout(() => {
+    if (el.urlHover && !el.urlHover.matches(':hover')) {
+      el.urlHover.hidden = true;
+      hoverUrl = '';
+    }
+  }, 400);
+}
+
+function installUrlHover() {
+  if (!el.urlHover) return;
+  window.AwayUrlHover = showUrlHover;
+  window.AwayUrlLeave = leaveUrlHover;
+  el.urlHover.addEventListener('mouseenter', () => clearTimeout(hoverHideTimer));
+  el.urlHover.addEventListener('mouseleave', leaveUrlHover);
+  // 不要讓按鈕搶走終端機焦點
+  el.urlHover.addEventListener('mousedown', (e) => e.preventDefault());
+  el.urlHover.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const btn = e.target.closest('[data-uh]');
+    const url = hoverUrl;
+    if (!btn || !url) return;
+    hideUrlHover();
+    if (btn.dataset.uh === 'open') {
+      try {
+        await invoke('open_url', { url });
+      } catch (err) {
+        log(`[tabbar] 開啟網址失敗：${err}`);
+      }
+    } else {
+      await writeClipboard(url);
+      toast(T['toast.urlCopied']);
+    }
+  });
+  onLangChange(() => {
+    el.urlHover.querySelector('[data-uh="open"]').textContent = T['url.open'];
+    el.urlHover.querySelector('[data-uh="copy"]').textContent = T['url.copy'];
+  });
+  el.urlHover.querySelector('[data-uh="open"]').textContent = T['url.open'];
+  el.urlHover.querySelector('[data-uh="copy"]').textContent = T['url.copy'];
+}
+
 /**
  * 弱演算法警告（PuTTY 的 warn-below-this-line）。
  *
@@ -1250,7 +1336,7 @@ export function noSelectionToast(id) {
 
 function installMenus() {
   // 有子選單的選單（目前只有分頁右鍵）：滑過父項才展開，並且當場量位置
-  for (const m of [el.tabMenu, el.newMenu, el.pageMenu, el.termMenu, el.urlMenu, el.favsMenu, el.githubMenu]) {
+  for (const m of [el.tabMenu, el.newMenu, el.remoteMenu, el.remoteItemMenu, el.pageMenu, el.screenMenu, el.termMenu, el.urlMenu, el.favsMenu, el.githubMenu]) {
     installSubmenus(m);
   }
   el.tabMenu.addEventListener('click', (e) => {
@@ -1538,27 +1624,15 @@ async function newSession(kind) {
     // SSH 不需要本機工作目錄；帳號在終端機裡問（`login as:`，同 PuTTY／舊版）。
     // 「快速連線（host[:port]）…」那個入口 2.0.7 拿掉了（使用者要求）。
     if (kind === 'ssh') {
-      // 完整對話框（B6；TASK-010 起同一個對話框也能選 Telnet，同舊版的一個入口）
-      const s = await invoke('settings_get');
-      const r = await openConnDialog(
-        {
-          port: 22,
-          useAgent: true,
-          keepaliveMins: s.keepAliveMins,
-          autoReconnect: s.autoReconnect,
-        },
-        'ssh',
-      );
-      if (!r) return;
-      if (r.action === 'favorite') {
-        await addConnFavorite(r.kind, r.params);
-        return;
-      }
-      await createSession(
-        r.kind === 'telnet'
-          ? { kind: 'telnet', telnet: r.params }
-          : { kind: 'ssh', ssh: r.params },
-      );
+      // 完整對話框（B6；TASK-010 起同一個對話框也能選 Telnet）。2.1.11 起入口在「遠端 ▾」，
+      // 對話框多一顆「儲存」→ 流程整個在 remotes.js
+      await openRemoteDialog();
+      return;
+    }
+
+    // ADB（2.1.11 起是「地端 ▾」內建項目）：不搜尋，固定位置沒有就下載
+    if (kind === 'adb') {
+      await openBuiltinAdb();
       return;
     }
 
@@ -1669,6 +1743,8 @@ function renderConnMenu(list) {
   el.newConns.textContent = '';
   for (const c of list) {
     if (c.hidden) continue;
+    // 指向 adb 的自訂連線不列：2.1.11 起「地端 ▾」有內建的 ADB（就在連接埠下面）
+    if (isAdbConn(c)) continue;
     const item = document.createElement('div');
     item.className = 'menu-item with-icon';
     item.dataset.conn = c.name;
@@ -1786,9 +1862,23 @@ function installToolbar() {
     if (id !== null) pasteFromClipboard(id);
     focusTerminal();
   });
-  el.btnClear.addEventListener('click', async () => {
+  // 「畫面 ▾」：清除（確認後清畫面，原本的「清除畫面」鈕）／重置（畫面亂掉時重畫，不清內容）
+  el.btnClear.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const show = el.screenMenu.hidden;
+    hideMenus();
+    if (show && activeId() !== null) showMenuUnder(el.screenMenu, el.btnClear);
+  });
+  el.screenMenu.addEventListener('click', async (e) => {
+    const item = e.target.closest('[data-screen]');
+    if (!item) return;
+    hideMenus();
     const id = activeId();
     if (id === null) return;
+    if (item.dataset.screen === 'reset') {
+      invoke('toolbar_reset', { id }).catch(() => {});
+      return;
+    }
     const tab = state.tabs.find((t) => t.id === id);
     // 舊版 v1.0.27 起一律先問（使用者指定）：Telnet/COM 走 term.clear() 會洗掉整個 scrollback
     const ok = await askYesNo(T['msg.clearTitle'], fmt('msg.clearConfirm', tab ? tab.title : id));
@@ -1796,6 +1886,8 @@ function installToolbar() {
     await invoke('toolbar_clear', { id });
   });
   el.btnView.addEventListener('click', () => {
+    // 2.1.11 起是「畫面 ▾」下拉的最後一項
+    hideMenus();
     invoke('view_mode_cycle').catch((err) => log(`[tabbar] 切換檢視失敗：${err}`));
   });
 }
@@ -1855,7 +1947,9 @@ function applyTexts() {
     el.btnPaste.title = T['tip.paste'];
     setToolLabel(el.btnCopyAll, T['tb.copyall']);
     el.btnCopyAll.title = T['tip.copyall'];
-    setToolLabel(el.btnClear, T['tb.clear']);
+    setToolLabel(el.btnClear, T['tb.clear'] + ' ▾');
+    setText(el.screenMenu, '[data-screen="clear"]', T['screen.clear']);
+    setText(el.screenMenu, '[data-screen="reset"]', T['screen.reset']);
     el.btnClear.title = T['tip.clear'];
     setToolLabel(el.btnPage, T['tb.page'] + ' ▾');
     el.btnPage.title = T['tip.page'];
@@ -1863,7 +1957,6 @@ function applyTexts() {
     el.btnView.title = T['tip.viewCycle'];
     setText(el.newMenu, '[data-kind="shell"]', localShellLabel());
     setText(el.newMenu, '[data-kind="ssh"]', T['tb.ssh']);
-    setText(el.newMenu, '[data-kind="com"]', T['tb.com'] + '…');
     setText(el.newMenu, '[data-kind="detect"]', T['conn.detect']);
     setText(el.newMenu, '[data-kind="multiagent"]', T['ma.title'] + '\u2026');
     setText(el.tabMenu, '[data-act="rename"]', T['menu.rename']);
@@ -1959,7 +2052,11 @@ export async function initTabBar() {
   el.strip = $('tabstrip');
   el.tabMenu = $('tab-menu');
   el.newMenu = $('new-menu');
+  el.remoteMenu = $('remote-menu');
+  el.remoteItemMenu = $('remote-item-menu');
+  el.urlHover = $('url-hover');
   el.pageMenu = $('page-menu');
+  el.screenMenu = $('screen-menu');
   el.termMenu = $('term-menu');
   el.urlMenu = $('url-menu');
   el.colorItems = $('color-items');
@@ -2025,7 +2122,9 @@ export async function initTabBar() {
   initAbout({ showInfo, hideMenus });
   // 遠端設定（Telegram）：2.1.5 起是設定視窗的「遠端」那一類（setdlg.js 驅動）
   initRemoteDialog({ showInfo, hideMenus });
-  initAdb({ showInfo, askYesNo: (body) => askYesNo(T['tb.adb'], body), pickFromList: askFromList, createSession });
+  initAdb({ showInfo, toast, askYesNo: (body) => askYesNo(T['tb.adb'], body), pickFromList: askFromList, createSession });
+  await initRemotes({ createSession, newSession, showInfo, askYesNo, toast, hideMenus, showMenu, showMenuUnder, onLangChange });
+  installUrlHover();
   initAgentDialog();
   initModelDialog();
   initGithub({ createSession, askYesNo, showInfo, toast, hideMenus, showMenuUnder, openInDir, githubAgents });

@@ -10,7 +10,7 @@ export default {
 
 
   // 工具列（舊版 tb.*）
-  'tb.new': 'Nouvel onglet',
+  'tb.new': 'Local',
   'tb.powershell': 'PowerShell',
   'tb.terminal': 'Terminal',
   'tb.split': 'Diviser',
@@ -52,12 +52,12 @@ export default {
   'tb.copy': 'Copier',
   'tb.paste': 'Coller comme texte',
   'tb.copyall': 'Tout copier',
-  'tb.clear': 'Effacer l’écran',
+  'tb.clear': 'Écran',
   'tb.page': 'Défiler',
   'tip.copy': 'Copier la sélection',
   'tip.paste': 'Coller le presse-papiers en texte brut',
   'tip.copyall': 'Copier tout le texte du tampon',
-  'tip.clear': 'Effacer l’écran',
+  'tip.clear': 'Effacer ou réinitialiser l’écran',
   'tip.page': 'Faire défiler l’affichage (page précédente/suivante, début/fin)',
 
   // 翻頁下拉（舊版 page.*）
@@ -65,6 +65,9 @@ export default {
   'page.down': 'Page suivante',
   'page.top': 'Aller au début',
   'page.bottom': 'Aller à la fin',
+  // 工具列「畫面 ▾」下拉
+  'screen.clear': 'Effacer',
+  'screen.reset': 'Réinitialiser (si l’affichage est corrompu)',
 
   // 終端機右鍵選單（舊版 ctx.*）
   'ctx.copy': 'Copier',
@@ -236,8 +239,9 @@ export default {
   'exit.title': 'Quitter AwayTerminal',
   'exit.body': 'Fermer le programme ?',
   'exit.connected': 'Il reste {0} onglet(s) connecté(s) (SSH / Telnet / port série).',
-  // 文字逐字照舊版 Loc 的 exit.restore
-  'exit.restore': 'Restaurer les onglets actuels au prochain démarrage (avec l’historique de l’écran)',
+  'exit.restore': 'Restaurer les onglets actuels au prochain démarrage',
+  // 恢復分頁的子選項：沒勾＝只恢復分頁、不倒回畫面上的舊訊息
+  'exit.history': 'Inclure la sortie précédente au prochain démarrage',
   'exit.go': 'Quitter',
   // {0} = 分頁數
   'restore.done': '{0} onglet(s) restauré(s)',
@@ -882,4 +886,17 @@ export default {
   'quota.updatedNow': 'mis à jour à l’instant',
   'quota.updatedAgo': 'mis à jour il y a {0} min',
   'quota.claudeNote': 'Seules les sessions Claude Code ouvertes depuis AwayTerminal mettent ceci à jour',
+  // 2.1.11：遠端 ▾（儲存的 SSH／Telnet）、內建 ADB 下載、網址懸停
+  'tb.remote': 'Distant',
+  'tip.remote': 'Connexions SSH/Telnet et hôtes enregistrés',
+  'sd.save': 'Enregistrer',
+  'remote.saved': 'Enregistré dans « Distant »',
+  'remote.edit': 'Modifier…',
+  'remote.delete': 'Supprimer',
+  'remote.deleteConfirm': 'Supprimer la connexion enregistrée « {0} » ?',
+  'adb.downloading': 'Téléchargement d’ADB (platform-tools)… {0}',
+  'adb.downloaded': 'ADB téléchargé',
+  'adb.downloadFail': 'Échec du téléchargement d’ADB : {0}',
+  'url.open': 'Ouvrir',
+  'url.copy': 'Copier le lien',
 };

@@ -15,6 +15,7 @@
 // offline／unauthorized 也列出來**（灰掉、不能選、旁邊寫狀態），這樣看得出問題在哪。
 
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 import { T, fmt } from './strings.js';
 import { log } from './bridge.js';
@@ -46,6 +47,11 @@ export async function openAdb(adbPath) {
     return false;
   }
 
+  return await withDevices(info);
+}
+
+/** 拿到 adb 路徑與裝置清單之後：0 台提示、1 台直接開、2 台以上選。 */
+async function withDevices(info) {
   const usable = (info.devices || []).filter((d) => d.state === 'device');
   const others = (info.devices || []).filter((d) => d.state !== 'device');
 
@@ -71,6 +77,61 @@ export async function openAdb(adbPath) {
   );
   if (!serial) return false;
   return await open(info.adb, serial);
+}
+
+let downloading = false;
+
+/**
+ * 「地端 ▾ → ADB」（2.1.11，使用者要求）：**不搜尋**，只看固定位置
+ *（`<app_local_data_dir>/platform-tools`）；沒有就依作業系統從 Google 下載 platform-tools 解到那裡，
+ * 下載完接著走同一套裝置流程。
+ */
+export async function openBuiltinAdb() {
+  if (downloading) {
+    hooks.toast?.(fmt('adb.downloading', ''));
+    return false;
+  }
+  let info;
+  try {
+    info = await invoke('adb_devices', { adbPath: null, builtin: true });
+  } catch (e) {
+    log(`[adb] ${T['msg.connectFail']}：${e}`);
+    await hooks.showInfo?.(T['msg.connectFail'], String(e));
+    return false;
+  }
+  if (!info.adb) {
+    downloading = true;
+    const un = await listen('adb-download', (ev) => {
+      const { got = 0, total = 0 } = ev.payload || {};
+      const mb = (n) => (n / 1048576).toFixed(1);
+      const pct = total > 0 ? `${Math.floor((got * 100) / total)}%（${mb(got)} / ${mb(total)} MB）` : `${mb(got)} MB`;
+      hooks.toast?.(fmt('adb.downloading', pct));
+    });
+    hooks.toast?.(fmt('adb.downloading', ''));
+    try {
+      const path = await invoke('adb_download');
+      log(`[adb] 下載完成：${path}`);
+      hooks.toast?.(T['adb.downloaded']);
+    } catch (e) {
+      log(`[adb] 下載失敗：${e}`);
+      await hooks.showInfo?.(T['tb.adb'], fmt('adb.downloadFail', String(e)));
+      return false;
+    } finally {
+      downloading = false;
+      un();
+    }
+    try {
+      info = await invoke('adb_devices', { adbPath: null, builtin: true });
+    } catch (e) {
+      await hooks.showInfo?.(T['msg.connectFail'], String(e));
+      return false;
+    }
+    if (!info.adb) {
+      await hooks.showInfo?.(T['tb.adb'], fmt('adb.downloadFail', 'adb'));
+      return false;
+    }
+  }
+  return await withDevices(info);
 }
 
 async function open(adb, serial) {

@@ -10,7 +10,7 @@ export default {
 
 
   // 工具列（舊版 tb.*）
-  'tb.new': 'Nueva pestaña',
+  'tb.new': 'Local',
   'tb.powershell': 'PowerShell',
   'tb.terminal': 'Terminal',
   'tb.split': 'Dividir',
@@ -52,12 +52,12 @@ export default {
   'tb.copy': 'Copiar',
   'tb.paste': 'Pegar como texto',
   'tb.copyall': 'Copiar todo',
-  'tb.clear': 'Limpiar pantalla',
+  'tb.clear': 'Pantalla',
   'tb.page': 'Desplazar',
   'tip.copy': 'Copiar la selección',
   'tip.paste': 'Pegar el portapapeles como texto sin formato',
   'tip.copyall': 'Copiar todo el texto del búfer',
-  'tip.clear': 'Limpiar la pantalla',
+  'tip.clear': 'Limpiar o restablecer la pantalla',
   'tip.page': 'Desplazar la vista (página arriba/abajo, principio/final)',
 
   // 翻頁下拉（舊版 page.*）
@@ -65,6 +65,9 @@ export default {
   'page.down': 'Página abajo',
   'page.top': 'Ir al principio',
   'page.bottom': 'Ir al final',
+  // 工具列「畫面 ▾」下拉
+  'screen.clear': 'Limpiar',
+  'screen.reset': 'Restablecer (si la pantalla se ve mal)',
 
   // 終端機右鍵選單（舊版 ctx.*）
   'ctx.copy': 'Copiar',
@@ -236,8 +239,9 @@ export default {
   'exit.title': 'Salir de AwayTerminal',
   'exit.body': '¿Cerrar el programa?',
   'exit.connected': 'Todavía hay {0} pestaña(s) conectada(s) (SSH / Telnet / puerto serie).',
-  // 文字逐字照舊版 Loc 的 exit.restore
-  'exit.restore': 'Restaurar las pestañas actuales la próxima vez (con el historial de pantalla)',
+  'exit.restore': 'Restaurar las pestañas actuales la próxima vez',
+  // 恢復分頁的子選項：沒勾＝只恢復分頁、不倒回畫面上的舊訊息
+  'exit.history': 'Incluir la salida anterior la próxima vez',
   'exit.go': 'Salir',
   // {0} = 分頁數
   'restore.done': '{0} pestaña(s) restauradas',
@@ -882,4 +886,17 @@ export default {
   'quota.updatedNow': 'actualizado ahora mismo',
   'quota.updatedAgo': 'actualizado hace {0} min',
   'quota.claudeNote': 'Solo las sesiones de Claude Code abiertas desde AwayTerminal actualizan esto',
+  // 2.1.11：遠端 ▾（儲存的 SSH／Telnet）、內建 ADB 下載、網址懸停
+  'tb.remote': 'Remoto',
+  'tip.remote': 'Conexiones SSH/Telnet y hosts guardados',
+  'sd.save': 'Guardar',
+  'remote.saved': 'Guardado en «Remoto»',
+  'remote.edit': 'Editar…',
+  'remote.delete': 'Eliminar',
+  'remote.deleteConfirm': '¿Eliminar la conexión guardada «{0}»?',
+  'adb.downloading': 'Descargando ADB (platform-tools)… {0}',
+  'adb.downloaded': 'ADB descargado',
+  'adb.downloadFail': 'No se pudo descargar ADB: {0}',
+  'url.open': 'Abrir',
+  'url.copy': 'Copiar enlace',
 };

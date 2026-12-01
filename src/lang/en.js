@@ -8,7 +8,7 @@ export default {
 
 
   // 工具列（舊版 tb.*）
-  'tb.new': 'New tab',
+  'tb.new': 'Local',
   'tb.powershell': 'PowerShell',
   'tb.terminal': 'Terminal',
   'tb.split': 'Split',
@@ -50,12 +50,12 @@ export default {
   'tb.copy': 'Copy',
   'tb.paste': 'Paste as text',
   'tb.copyall': 'Copy All',
-  'tb.clear': 'Clear',
+  'tb.clear': 'Screen',
   'tb.page': 'Scroll',
   'tip.copy': 'Copy selection',
   'tip.paste': 'Paste clipboard as plain text',
   'tip.copyall': 'Copy all buffer text',
-  'tip.clear': 'Clear screen',
+  'tip.clear': 'Clear or reset the screen',
   'tip.page': 'Scroll the view (page up/down, top/bottom)',
 
   // 翻頁下拉（舊版 page.*）
@@ -63,6 +63,9 @@ export default {
   'page.down': 'Page down',
   'page.top': 'Go to top',
   'page.bottom': 'Go to bottom',
+  // 工具列「畫面 ▾」下拉
+  'screen.clear': 'Clear',
+  'screen.reset': 'Reset (when the screen is garbled)',
 
   // 終端機右鍵選單（舊版 ctx.*）
   'ctx.copy': 'Copy',
@@ -243,8 +246,9 @@ export default {
   'exit.title': 'Quit AwayTerminal',
   'exit.body': 'Quit the program?',
   'exit.connected': '{0} tab(s) are still connected (SSH / Telnet / serial port).',
-  // 文字逐字照舊版 Loc 的 exit.restore
-  'exit.restore': 'Restore current tabs next time (with scrollback)',
+  'exit.restore': 'Restore current tabs next time',
+  // 恢復分頁的子選項：沒勾＝只恢復分頁、不倒回畫面上的舊訊息
+  'exit.history': 'Include previous output next time',
   'exit.go': 'Quit',
   // {0} = 分頁數
   'restore.done': 'Restored {0} tab(s)',
@@ -901,4 +905,17 @@ export default {
   'quota.updatedNow': 'updated just now',
   'quota.updatedAgo': 'updated {0} min ago',
   'quota.claudeNote': 'Only Claude Code sessions opened from AwayTerminal update this',
+  // 2.1.11：遠端 ▾（儲存的 SSH／Telnet）、內建 ADB 下載、網址懸停
+  'tb.remote': 'Remote',
+  'tip.remote': 'SSH/Telnet connections and saved hosts',
+  'sd.save': 'Save',
+  'remote.saved': 'Saved to "Remote"',
+  'remote.edit': 'Edit…',
+  'remote.delete': 'Delete',
+  'remote.deleteConfirm': 'Delete the saved connection "{0}"?',
+  'adb.downloading': 'Downloading ADB (platform-tools)… {0}',
+  'adb.downloaded': 'ADB downloaded',
+  'adb.downloadFail': 'Failed to download ADB: {0}',
+  'url.open': 'Open',
+  'url.copy': 'Copy link',
 };

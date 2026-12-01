@@ -64,7 +64,10 @@
     <!-- 每顆按鈕＝圖上字下（舊版 MainWindow.xaml 的 `ToolBtn` 樣式：寬 72、圖 26×26、
          字 11px、圓角 4、底 #3A3A3D、hover #50505A）。圖示檔就是舊版那一組 PNG。 -->
     <div id="toolbar">
-      <button id="btn-new" type="button" class="tool-btn"><img class="tool-ico" src="icon/new-connecting.png" alt="" draggable="false" /><span class="tool-label">新分頁 ▾</span></button>
+      <button id="btn-new" type="button" class="tool-btn"><img class="tool-ico" src="icon/new-connecting.png" alt="" draggable="false" /><span class="tool-label">地端 ▾</span></button>
+      <!-- 遠端（2.1.11，使用者要求）：SSH／Telnet 從「地端」（原「新分頁」）搬過來；
+           上面是儲存的連線、分隔線、最下面 SSH/Telnet… -->
+      <button id="btn-remote" type="button" class="tool-btn"><img class="tool-ico" src="icon/ssh-telnet.png" alt="" draggable="false" /><span class="tool-label">遠端 ▾</span></button>
       <button id="btn-favs" type="button" class="tool-btn"><img class="tool-ico" src="icon/favorite.png" alt="" draggable="false" /><span class="tool-label">我的最愛 ▾</span></button>
       <!-- GitHub（2.1.5 從「我的最愛」下拉拉出來；位置是把「遠端設定」收進設定視窗空出來的）。
            同我的最愛：按了是下拉選單（最常用的 repo → 設定…） -->
@@ -75,10 +78,8 @@
       <button id="btn-copy" type="button" class="tool-btn"><img class="tool-ico" src="icon/copy.png" alt="" draggable="false" /><span class="tool-label">複製</span></button>
       <button id="btn-paste" type="button" class="tool-btn"><img class="tool-ico" src="icon/paste.png" alt="" draggable="false" /><span class="tool-label">純文字貼上</span></button>
       <button id="btn-copyall" type="button" class="tool-btn"><img class="tool-ico" src="icon/copy-all.png" alt="" draggable="false" /><span class="tool-label">複製全部</span></button>
-      <button id="btn-clear" type="button" class="tool-btn"><img class="tool-ico" src="icon/clear.png" alt="" draggable="false" /><span class="tool-label">清除畫面</span></button>
+      <button id="btn-clear" type="button" class="tool-btn"><img class="tool-ico" src="icon/clear.png" alt="" draggable="false" /><span class="tool-label">畫面 ▾</span></button>
       <button id="btn-page" type="button" class="tool-btn"><img class="tool-ico" src="icon/page-scroll.png" alt="" draggable="false" /><span class="tool-label">翻頁 ▾</span></button>
-      <span class="tool-sep"></span>
-      <button id="btn-view" type="button" class="tool-btn"><img class="tool-ico" src="icon/arrange.png" alt="" draggable="false" /><span class="tool-label">視窗分割</span></button>
       <span class="tool-sep"></span>
       <button id="btn-settings" type="button" class="tool-btn"><img class="tool-ico" src="icon/settings.png" alt="" draggable="false" /><span class="tool-label">設定</span></button>
       <span class="tool-sep"></span>
@@ -165,13 +166,8 @@
   <div id="new-menu" class="popup-menu" hidden>
     <div class="menu-item with-icon" data-kind="shell"><img class="menu-ico" src="icon/powershell.png" alt="" draggable="false" /><span class="menu-label">PowerShell</span></div>
     <!-- 「快速連線（host[:port]）…」2.0.7 拿掉了（使用者要求）：SSH 對話框就夠用 -->
-    <div class="menu-item with-icon" data-kind="ssh"><img class="menu-ico" src="icon/ssh-telnet.png" alt="" draggable="false" /><span class="menu-label">SSH…</span></div>
-    <div class="menu-item with-icon" data-kind="com"><img class="menu-ico" src="icon/com.png" alt="" draggable="false" /><span class="menu-label">連接埠…</span></div>
     <div class="menu-sep"></div>
     <div id="new-conns"></div>
-    <!-- 自動偵測（2.0.7 新增、2.0.8 搬到這裡）：和「自訂連線設定…」裡的那顆按鈕同一件事。
-         原本這個位置的「自訂指令…」2.0.8 拿掉了（使用者要求） -->
-    <div class="menu-item with-icon" data-kind="detect"><img class="menu-ico" src="icon/new-connecting.png" alt="" draggable="false" /><span class="menu-label">自動偵測</span></div>
     <div class="menu-sep"></div>
     <!-- 這台電腦一家 AI CLI 都找不到時，這兩項是灰的不能選（2.0.7，使用者要求；tabbar.js 依
          `agent_backends_any` 切換 .disabled） -->
@@ -179,6 +175,25 @@
     <div class="menu-item with-icon" data-kind="chatroom"><img class="menu-ico" src="icon/chatroom.png" alt="" draggable="false" /><span class="menu-label">AI聊天室…</span></div>
     <div class="menu-sep"></div>
     <div class="menu-item with-icon" data-kind="manage"><img class="menu-ico" src="icon/settings.png" alt="" draggable="false" /><span class="menu-label">自訂連線設定…</span></div>
+    <!-- 自動偵測（2.0.7 新增；2.1.11 使用者要求搬到「自訂連線設定…」下面）：和設定視窗裡那顆按鈕同一件事 -->
+    <div class="menu-item with-icon" data-kind="detect"><img class="menu-ico" src="icon/new-connecting.png" alt="" draggable="false" /><span class="menu-label">自動偵測</span></div>
+  </div>
+
+  <!-- 遠端下拉（2.1.11）：儲存的 SSH／Telnet 連線（#remote-saved，tabbar.js 填）→ 分隔線 → SSH/Telnet…
+       儲存的那幾筆右鍵可以編輯／刪除 -->
+  <div id="remote-menu" class="popup-menu" hidden>
+    <div id="remote-saved"></div>
+    <div class="menu-sep" id="remote-sep"></div>
+    <div class="menu-item with-icon" data-kind="ssh"><img class="menu-ico" src="icon/ssh-telnet.png" alt="" draggable="false" /><span class="menu-label">SSH/Telnet…</span></div>
+    <!-- 連接埠、ADB（2.1.11 從「地端」搬來：都是連到另一台設備）。
+         ADB 不搜尋 PATH：固定放在 app 資料夾的 platform-tools，沒有就下載 -->
+    <div class="menu-item with-icon" data-kind="com"><img class="menu-ico" src="icon/com.png" alt="" draggable="false" /><span class="menu-label">連接埠…</span></div>
+    <div class="menu-item with-icon" data-kind="adb"><img class="menu-ico" src="icon/adb.png" alt="" draggable="false" /><span class="menu-label">ADB</span></div>
+  </div>
+  <!-- 儲存的遠端連線右鍵選單 -->
+  <div id="remote-item-menu" class="popup-menu" hidden>
+    <div class="menu-item" data-ritem="edit">編輯…</div>
+    <div class="menu-item" data-ritem="delete">刪除</div>
   </div>
 
   <!-- GitHub 下拉（2.1.5，同我的最愛）：最常用的 repo（最多 10 個，github.js 填）→ 分隔線 → 設定… -->
@@ -242,6 +257,15 @@
     </div>
   </div>
 
+  <!-- 畫面下拉：清除（確認後清畫面）／重置（畫面亂掉時：重畫＋請程式重繪，不清 scrollback） -->
+  <div id="screen-menu" class="popup-menu" hidden>
+    <div class="menu-item" data-screen="clear">清除</div>
+    <div class="menu-item" data-screen="reset">重置</div>
+    <!-- 視窗分割（2.1.11，使用者要求）：三態按鈕從工具列搬到「畫面 ▾」最下面；文字＝點了會變成的樣子 -->
+    <div class="menu-sep"></div>
+    <div class="menu-item with-icon" id="btn-view"><img class="menu-ico" src="icon/arrange.png" alt="" draggable="false" /><span class="menu-label tool-label">視窗分割</span></div>
+  </div>
+
   <!-- 翻頁下拉（舊版 Page_Click 的 ContextMenu） -->
   <div id="page-menu" class="popup-menu" hidden>
     <div class="menu-item" data-scroll="up">上一頁</div>
@@ -270,6 +294,12 @@
   <div id="url-menu" class="popup-menu" hidden>
     <div class="menu-item" data-url="copy">複製網址</div>
     <div class="menu-item" data-url="open">用瀏覽器開啟</div>
+  </div>
+
+  <!-- 網址懸停（2.1.11，使用者要求）：滑鼠停在終端機裡的 http/https 網址上就跳出「開啟／複製連結」 -->
+  <div id="url-hover" hidden>
+    <button type="button" data-uh="open">開啟</button>
+    <button type="button" data-uh="copy">複製連結</button>
   </div>
 
   <!-- 複製提示（舊版 CopyPopup + ShowCopyFeedback） -->
@@ -407,6 +437,7 @@
       <div id="sd-note"></div>
       <div class="modal-buttons">
         <button id="sd-ok" type="submit">連線</button>
+        <button id="sd-save" type="button">儲存</button>
         <button id="sd-fav" type="button">加到我的最愛</button>
         <button id="sd-cancel" type="button">取消</button>
       </div>
@@ -576,7 +607,8 @@
       <!-- 有連線中的分頁（SSH／Telnet／連接埠）時的紅字提醒（TASK-030；照舊版 1.x） -->
       <div id="exitdlg-warn" hidden></div>
       <label class="sd-check"><input id="ex-restore" type="checkbox" /><span id="ex-l-restore"></span></label>
-      <label class="sd-check"><input id="ex-md" type="checkbox" /><span id="ex-l-md"></span></label>
+      <label class="sd-check ex-sub"><input id="ex-history" type="checkbox" /><span id="ex-l-history"></span></label>
+      <label class="sd-check ex-sub"><input id="ex-md" type="checkbox" /><span id="ex-l-md"></span></label>
       <div id="ex-busy" class="sd-hint" hidden></div>
       <div class="modal-buttons">
         <button id="ex-go" type="button">離開</button>

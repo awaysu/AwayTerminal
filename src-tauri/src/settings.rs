@@ -128,6 +128,9 @@ pub struct AppSettings {
     pub saved_tabs: Vec<crate::restore::SavedTab>,
     /// 離開對話框「下次開啟恢復目前分頁」的勾選狀態（舊版 `ExitRestoreTabs`，預設開）。
     pub exit_restore_tabs: bool,
+    /// 離開對話框「下次開啟包含上次訊息」的勾選（恢復分頁的子選項，預設開）。
+    /// 沒勾＝只恢復分頁，不存／不倒回畫面上的舊訊息。舊設定檔沒有這欄 → 走 `Default`（開）。
+    pub exit_restore_history: bool,
     /// 離開對話框的「Claude Code 離開前更新 CLAUDE.md」勾選（舊版 `ExitUpdateMd`）。
     /// 預設**不**勾（舊版的 `IsChecked="False"`）。
     #[serde(default)]
@@ -166,6 +169,9 @@ pub struct AppSettings {
     pub github_agent: String,
     /// GitHub 下拉選單上面那幾個「最常用的 repo」（2.1.5）：每點一次 repo 記一次。
     pub github_recent: Vec<GithubRecent>,
+    /// 「遠端 ▾」儲存的 SSH／Telnet 連線（2.1.11）：`{ kind: "ssh"|"telnet", params }`，
+    /// params 同 SSH 對話框送出的格式，**不含密碼**（同我的最愛）。
+    pub remote_saved: Vec<serde_json::Value>,
 
     /// 各家 AI CLI **上次選的模型**（key＝`claude-code`／`codex`／`opencode`／`geminicli`，
     /// 2.0.6 起多 `antigravity`、2.0.10 起多 `grok`；空字串＝選了「預設」）。選模型的視窗用它當預選值
@@ -318,6 +324,7 @@ impl Default for AppSettings {
             favorites: Vec::new(),
             saved_tabs: Vec::new(),
             exit_restore_tabs: true,
+            exit_restore_history: true,
             exit_update_md: false,
             remote_enabled: false,
             telegram_bot_token: String::new(),
@@ -332,6 +339,7 @@ impl Default for AppSettings {
             github_dir: String::new(),
             github_agent: String::new(),
             github_recent: Vec::new(),
+            remote_saved: Vec::new(),
             last_models: std::collections::BTreeMap::new(),
             ask_model_on_open: false,
             model_auto_refresh: false,

@@ -648,6 +648,8 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 #exitdlg-body { margin-bottom: 6px; }
 /* 有連線中的分頁（SSH／Telnet／連接埠）時的紅字提醒 */
 #exitdlg-warn { color: #EF9A9A; margin-bottom: 4px; }
+/* 「包含上次訊息」「更新 CLAUDE.md」是「恢復目前分頁」的子選項：縮排，沒勾恢復時停用 */
+#exitdlg .ex-sub { margin-left: 22px; }
 #exitdlg .modal-buttons button { min-width: 84px; }
 #ex-go { border-color: #FDFFB0; }
 
@@ -1224,3 +1226,17 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 .icon-picker button:hover { background: #50505a; }
 .icon-picker button.active { border-color: #FDFFB0; background: #45472e; }
 .icon-picker img { width: 26px; height: 26px; display: block; -webkit-user-drag: none; }
+
+/* 網址懸停小框（2.1.11）：滑鼠停在終端機的 http/https 網址上出現「開啟｜複製連結」 */
+#url-hover {
+  position: fixed; z-index: 210; display: flex; gap: 2px; padding: 3px;
+  background: #2d2d30; border: 1px solid #555; border-radius: 4px;
+  box-shadow: 0 2px 10px rgba(0,0,0,.6);
+  font: 12px "Microsoft JhengHei", "微軟正黑體", sans-serif; user-select: none;
+}
+#url-hover[hidden] { display: none; }
+#url-hover button {
+  background: #3a3a3d; color: #e0e0e0; border: 0; border-radius: 3px;
+  padding: 3px 10px; cursor: pointer; font: inherit; white-space: nowrap;
+}
+#url-hover button:hover { background: #45472e; color: #fff; }

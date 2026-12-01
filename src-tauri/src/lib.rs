@@ -24,6 +24,7 @@ pub mod prefs;
 pub mod pty;
 pub mod quota;
 pub mod reconnect;
+pub mod remotes;
 pub mod restore;
 pub mod sandbox;
 pub mod session;
@@ -119,6 +120,9 @@ pub fn run() {
             commands::view_mode_cycle,
             commands::tab_panel_set,
             adb::adb_devices,
+            adb::adb_download,
+            remotes::remote_saved_get,
+            remotes::remote_saved_set,
             #[cfg(windows)]
             shellmenu::shell_menu_apply,
             #[cfg(windows)]
@@ -159,6 +163,7 @@ pub fn run() {
             toolbar::toolbar_copy_paste,
             toolbar::toolbar_paste,
             toolbar::toolbar_clear,
+            toolbar::toolbar_reset,
             toolbar::toolbar_scroll,
             toolbar::toolbar_search,
             toolbar::toolbar_select_all,
@@ -369,10 +374,11 @@ pub fn run() {
                     if !restore::asked().swap(true, Ordering::SeqCst) {
                         api.prevent_close();
                         let app = window.app_handle().clone();
-                        // payload 是兩個勾選的上次狀態（舊版 `ExitDialog` 開起來就是上次的值）
+                        // payload 是三個勾選的上次狀態（舊版 `ExitDialog` 開起來就是上次的值）
                         let cur = store.get();
                         let payload = serde_json::json!({
                             "restore": cur.exit_restore_tabs,
+                            "history": cur.exit_restore_history,
                             "updateMd": cur.exit_update_md,
                         });
                         if let Err(e) = app.emit("exit-request", payload) {

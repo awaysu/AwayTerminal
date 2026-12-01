@@ -10,7 +10,7 @@ export default {
 
 
   // 工具列（舊版 tb.*）
-  'tb.new': '新标签页',
+  'tb.new': '本地',
   'tb.powershell': 'PowerShell',
   'tb.terminal': '终端',
   'tb.split': '窗口分割',
@@ -52,12 +52,12 @@ export default {
   'tb.copy': '复制',
   'tb.paste': '粘贴为纯文本',
   'tb.copyall': '复制全部',
-  'tb.clear': '清屏',
+  'tb.clear': '屏幕',
   'tb.page': '翻页',
   'tip.copy': '复制选中的文本',
   'tip.paste': '把剪贴板内容以纯文本粘贴到终端',
   'tip.copyall': '复制全部缓冲区文本',
-  'tip.clear': '清屏',
+  'tip.clear': '清屏或重置屏幕',
   'tip.page': '滚动画面（上/下一页、最上/最下）',
 
   // 翻頁下拉（舊版 page.*）
@@ -65,6 +65,9 @@ export default {
   'page.down': '下一页',
   'page.top': '转到最上面',
   'page.bottom': '转到最下面',
+  // 工具列「畫面 ▾」下拉
+  'screen.clear': '清屏',
+  'screen.reset': '重置（屏幕乱掉时）',
 
   // 終端機右鍵選單（舊版 ctx.*）
   'ctx.copy': '复制',
@@ -236,8 +239,9 @@ export default {
   'exit.title': '退出 AwayTerminal',
   'exit.body': '要关闭程序吗？',
   'exit.connected': '当前还有 {0} 个连接中的标签页（SSH／Telnet／串口）。',
-  // 文字逐字照舊版 Loc 的 exit.restore
-  'exit.restore': '下次启动时恢复当前标签页（含屏幕上的历史内容）',
+  'exit.restore': '下次启动时恢复当前标签页',
+  // 恢復分頁的子選項：沒勾＝只恢復分頁、不倒回畫面上的舊訊息
+  'exit.history': '下次启动时包含上次的内容',
   'exit.go': '退出',
   // {0} = 分頁數
   'restore.done': '已恢复 {0} 个标签页',
@@ -882,4 +886,17 @@ export default {
   'quota.updatedNow': '刚刚更新',
   'quota.updatedAgo': '{0} 分钟前更新',
   'quota.claudeNote': '只有从 AwayTerminal 打开的 Claude Code 会更新这里',
+  // 2.1.11：遠端 ▾（儲存的 SSH／Telnet）、內建 ADB 下載、網址懸停
+  'tb.remote': '远程',
+  'tip.remote': 'SSH／Telnet 连接与已保存的连接',
+  'sd.save': '保存',
+  'remote.saved': '已保存到“远程”',
+  'remote.edit': '编辑…',
+  'remote.delete': '删除',
+  'remote.deleteConfirm': '要删除已保存的连接“{0}”吗？',
+  'adb.downloading': '正在下载 ADB（platform-tools）… {0}',
+  'adb.downloaded': 'ADB 下载完成',
+  'adb.downloadFail': '下载 ADB 失败：{0}',
+  'url.open': '打开',
+  'url.copy': '复制链接',
 };

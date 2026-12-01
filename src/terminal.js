@@ -97,7 +97,11 @@
     term.unicode.activeVersion = "11";
     // 連結：點一下交給 C#（U 協定）而非 window.open（WebView2 會開內嵌視窗）。1.1.6 起用系統預設瀏覽器開；
     // 1.1.10 起 C# 先跳選單「從瀏覽器開啟／複製網址」
-    term.loadAddon(new WebLinksAddon.WebLinksAddon(function (ev, uri) { ws.postMessage("U" + uri); }));
+    // 2.1.11：滑鼠停在網址上 → tabbar.js 跳「開啟｜複製連結」小框（window.AwayUrlHover／AwayUrlLeave）
+    term.loadAddon(new WebLinksAddon.WebLinksAddon(function (ev, uri) { ws.postMessage("U" + uri); }, {
+      hover: function (ev, uri) { if (window.AwayUrlHover) window.AwayUrlHover(uri, ev); },
+      leave: function (ev, uri) { if (window.AwayUrlLeave) window.AwayUrlLeave(uri, ev); }
+    }));
     // OSC 52 剪貼簿寫入（1.1.10）：程式接管滑鼠（DECSET 1000/1002/1003，例 claude 全螢幕介面＝在 claude 裡用 /tui 切換後，
     // 它重啟自己時會丟掉 CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN）時，xterm 的選取整個停用、getSelection() 永遠是空的——
     // 拖曳是 claude 自己畫反白，再用 OSC 52 送出選到的文字要終端機放進剪貼簿；xterm.js 沒載 clipboard addon 會直接忽略，
@@ -1075,6 +1079,25 @@
       else if (act === "bottom") rs.term.scrollToBottom();
       rs.atBottom = isAtBottom(rs);   // 使用者用「翻頁」捲的＝捲動意圖（見 settleBottoms）
       rs.term.focus();
+    } else if (kind === "R") {
+      // 重置畫面：R{id}（工具列「畫面 ▾ → 重置」；畫面亂掉時用）。**不清 scrollback、不動輸入模式**：
+      // ① 字元集退回 ASCII、顏色屬性歸零（卡在畫框線字元／某個顏色時）；不用 DECSTR／term.reset()——
+      //    那會一併關掉 bracketed paste、application cursor keys，Claude Code 多行貼上會變成逐行送出。
+      // ② 清 WebGL 字形快取、整個重畫、重新 fit（渲染層殘影、錯位）。
+      // ③ 對 PTY 送「窄一欄 → 原尺寸」兩次 resize：Claude Code／vim 等全螢幕程式收到 SIGWINCH 會整個重繪；
+      //    xterm 本身的尺寸不動，所以不會 reflow 舊訊息。
+      var rz = terms[rest]; if (!rz) return;
+      try { rz.term.write("\x1b(B\x1b)B\x0f\x1b[0m"); } catch (e) {}
+      try { if (rz.term.clearTextureAtlas) rz.term.clearTextureAtlas(); } catch (e) {}
+      try { rz.term.refresh(0, rz.term.rows - 1); } catch (e) {}
+      scheduleRefit();
+      var zid = rest, zc = rz.term.cols, zr = rz.term.rows;
+      if (zc > 2) {
+        ws.postMessage("r" + zid + US + (zc - 1) + "," + zr);
+        setTimeout(function () { if (terms[zid]) sendResize(zid); }, 150);
+      }
+      rz.term.scrollToBottom(); rz.atBottom = true;
+      rz.term.focus();
     } else if (kind === "A") {
       var ra = terms[rest]; if (ra) { ra.term.focus(); ra.term.selectAll(); }
     } else if (kind === "F") {

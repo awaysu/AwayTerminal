@@ -313,7 +313,7 @@ async function verifyIcons() {
     lines.push(`[verify] 工具列圖示尺寸 ${Math.round(r.width)}x${Math.round(r.height)}（舊版 26x26）`);
   }
 
-  const menuImgs = [...document.querySelectorAll('#new-menu .menu-ico, #favs-menu .menu-ico')];
+  const menuImgs = [...document.querySelectorAll('#new-menu .menu-ico, #remote-menu .menu-ico, #favs-menu .menu-ico')];
   const menuBad = broken(menuImgs);
   lines.push(
     `[verify] 下拉選單 ${menuImgs.length} 個圖示：載不到 ${menuBad.length}` +
@@ -364,14 +364,15 @@ async function verifyToolbarButtons() {
   };
   // 按鈕 → 按了之後應該出現的東西
   const cases = [
-    ['btn-new', 'new-menu', '新分頁 ▾'],
+    ['btn-new', 'new-menu', '地端 ▾'],
+    ['btn-remote', 'remote-menu', '遠端 ▾'],
     ['btn-favs', 'favs-menu', '我的最愛 ▾'],
     ['btn-page', 'page-menu', '翻頁 ▾'],
     ['btn-compose', 'composedlg', '輸入文字'],
     ['btn-github', 'github-menu', 'GitHub ▾'],
     ['btn-settings', 'setdlg', '設定'],
     ['btn-about', 'aboutdlg', '關於'],
-    ['btn-clear', 'modal', '清除畫面（確認框）'],
+    ['btn-clear', 'screen-menu', '畫面 ▾'],
   ];
   let bad = 0;
   for (const [btnId, targetId, name] of cases) {
@@ -458,9 +459,8 @@ async function verifyToolbarButtons() {
   // 順序也要對（舊版 MainWindow.xaml 的排法）。TASK-029 之前「輸入文字」跑到「翻頁」右邊，
   // 自動檢查沒有人看順序，是 PM 用 CDP 讀出來才發現的 → 現在寫成斷言。
   const WANT = [
-    'btn-new', 'btn-favs', 'btn-github',
+    'btn-new', 'btn-remote', 'btn-favs', 'btn-github',
     'btn-compose', 'btn-image', 'btn-copy', 'btn-paste', 'btn-copyall', 'btn-clear', 'btn-page',
-    'btn-view',
     'btn-settings',
     'btn-about',
   ];
@@ -592,7 +592,8 @@ async function verifyDialogs() {
 
   // 開啟方式：null ＝沒有 UI 入口，直接把 hidden 拿掉（見函式說明）
   const cases = [
-    ['new-menu', '新分頁 ▾', () => clickSel('#btn-new')],
+    ['new-menu', '地端 ▾', () => clickSel('#btn-new')],
+    ['remote-menu', '遠端 ▾', () => clickSel('#btn-remote')],
     ['favs-menu', '我的最愛 ▾', () => clickSel('#btn-favs')],
     ['page-menu', '翻頁 ▾', () => clickSel('#btn-page')],
     [
@@ -635,18 +636,18 @@ async function verifyDialogs() {
       'sshdlg',
       'SSH／Telnet 連線',
       async () => {
-        clickSel('#btn-new');
+        clickSel('#btn-remote');
         await wait(150);
-        return clickSel('#new-menu [data-kind="ssh"]');
+        return clickSel('#remote-menu [data-kind="ssh"]');
       },
     ],
     [
       'comdlg',
       '連接埠（COM）',
       async () => {
-        clickSel('#btn-new');
+        clickSel('#btn-remote');
         await wait(150);
-        return clickSel('#new-menu [data-kind="com"]');
+        return clickSel('#remote-menu [data-kind="com"]');
       },
     ],
     [
@@ -671,7 +672,15 @@ async function verifyDialogs() {
     ],
     ['setdlg', '設定', () => clickSel('#btn-settings')],
     ['aboutdlg', '關於', () => clickSel('#btn-about')],
-    ['modal', '確認框（清除畫面）', () => clickSel('#btn-clear')],
+    [
+      'modal',
+      '確認框（畫面 → 清除）',
+      async () => {
+        clickSel('#btn-clear');
+        await wait(200);
+        return clickSel('#screen-menu [data-screen="clear"]');
+      },
+    ],
     // 以下沒有能直接按的入口（前面卡著原生檔案／資料夾對話框，或要真的連線）
     ['toast', '複製提示', () => toast('AWAY_VERIFY_TOAST')],
     ['macrostatus', '巨集狀態', null],

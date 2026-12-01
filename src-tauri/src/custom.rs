@@ -206,6 +206,10 @@ pub fn detect_report(existing: &[CustomConn], sandbox_global: bool) -> (Vec<Cust
         path: path.to_string(),
     };
     for tool in KNOWN_TOOLS {
+        // ADB 2.1.11 起是「地端 ▾」的內建項目（固定位置、沒有就下載），自動偵測不再加成自訂連線
+        if tool.name == "ADB" {
+            continue;
+        }
         if let Some(c) = existing
             .iter()
             .find(|c| c.name.eq_ignore_ascii_case(tool.name))
@@ -461,7 +465,8 @@ mod tests {
         }];
         let (added, report) = detect_report(&existing, false);
         let names: Vec<&str> = report.iter().map(|r| r.name.as_str()).collect();
-        let known: Vec<&str> = KNOWN_TOOLS.iter().map(|t| t.name).collect();
+        // ADB 2.1.11 起是「地端 ▾」內建項目，自動偵測不列
+        let known: Vec<&str> = KNOWN_TOOLS.iter().map(|t| t.name).filter(|n| *n != "ADB").collect();
         assert_eq!(names, known);
         assert_eq!(report[0].status, "existing");
         assert_eq!(report[0].path, "C:\\whatever\\claude.cmd");

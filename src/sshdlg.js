@@ -164,7 +164,7 @@ function close(result) {
 }
 
 /**
- * 開對話框。回傳 `{action: 'connect'|'favorite', kind, params}` 或 `null`（取消）。
+ * 開對話框。回傳 `{action: 'connect'|'save'|'favorite', kind, params}` 或 `null`（取消）。
  *
  * `defaults` 是設定裡的預設值（保持連線的分鐘數、自動重連），或是編輯既有的一筆最愛。
  * `kind` ＝一開始要選哪個類型（同舊版記住 `LastConnType`）。
@@ -190,6 +190,7 @@ function applyTexts() {
   $('sd-l-env').textContent = T['sd.env'];
   $('sd-env-hint').textContent = T['sd.envHint'];
   el.ok.textContent = T['sd.connect'];
+  el.save.textContent = T['sd.save'];
   el.fav.textContent = T['sd.addFav'];
   el.cancel.textContent = T['dlg.cancel'];
 }
@@ -223,6 +224,7 @@ export async function initConnDialog() {
   el.env = $('sd-env');
   el.note = $('sd-note');
   el.ok = $('sd-ok');
+  el.save = $('sd-save');
   el.fav = $('sd-fav');
   el.cancel = $('sd-cancel');
 
@@ -257,6 +259,15 @@ export async function initConnDialog() {
       return;
     }
     close({ action: 'connect', kind: kindOf(), params });
+  });
+  // 儲存（2.1.11）：存到「遠端 ▾」分隔線上面；同我的最愛不存密碼
+  el.save.addEventListener('click', () => {
+    const params = read(false);
+    if (!params.host) {
+      el.note.textContent = T['sd.needHost'];
+      return;
+    }
+    close({ action: 'save', kind: kindOf(), params });
   });
   el.fav.addEventListener('click', () => {
     // 我的最愛不存密碼（同舊版；後端 `SshConnParams` 也沒有這個欄位）

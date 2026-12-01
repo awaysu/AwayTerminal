@@ -10,7 +10,7 @@ export default {
 
 
   // 工具列（舊版 tb.*）
-  'tb.new': '新しいタブ',
+  'tb.new': 'ローカル',
   'tb.powershell': 'PowerShell',
   'tb.terminal': 'Terminal',
   'tb.split': '分割表示',
@@ -52,12 +52,12 @@ export default {
   'tb.copy': 'コピー',
   'tb.paste': 'テキストとして貼り付け',
   'tb.copyall': 'すべてコピー',
-  'tb.clear': '画面のクリア',
+  'tb.clear': '画面',
   'tb.page': 'スクロール',
   'tip.copy': '選択したテキストをコピー',
   'tip.paste': 'クリップボードの内容をプレーンテキストとして貼り付け',
   'tip.copyall': 'バッファ全体のテキストをコピー',
-  'tip.clear': '画面をクリア',
+  'tip.clear': '画面のクリア／リセット',
   'tip.page': '画面をスクロール（前／次のページ、先頭／末尾）',
 
   // 翻頁下拉（舊版 page.*）
@@ -65,6 +65,9 @@ export default {
   'page.down': '次のページ',
   'page.top': '先頭へ移動',
   'page.bottom': '末尾へ移動',
+  // 工具列「畫面 ▾」下拉
+  'screen.clear': 'クリア',
+  'screen.reset': 'リセット（表示が乱れたとき）',
 
   // 終端機右鍵選單（舊版 ctx.*）
   'ctx.copy': 'コピー',
@@ -236,8 +239,9 @@ export default {
   'exit.title': 'AwayTerminal を終了',
   'exit.body': 'プログラムを終了しますか？',
   'exit.connected': '接続中のタブが {0} 個あります（SSH／Telnet／シリアルポート）。',
-  // 文字逐字照舊版 Loc 的 exit.restore
-  'exit.restore': '次回起動時に現在のタブを復元する（画面の履歴を含む）',
+  'exit.restore': '次回起動時に現在のタブを復元する',
+  // 恢復分頁的子選項：沒勾＝只恢復分頁、不倒回畫面上的舊訊息
+  'exit.history': '次回起動時に前回の出力も表示する',
   'exit.go': '終了',
   // {0} = 分頁數
   'restore.done': '{0} 個のタブを復元しました',
@@ -882,4 +886,17 @@ export default {
   'quota.updatedNow': 'たった今更新',
   'quota.updatedAgo': '{0} 分前に更新',
   'quota.claudeNote': 'AwayTerminal から開いた Claude Code だけがここを更新します',
+  // 2.1.11：遠端 ▾（儲存的 SSH／Telnet）、內建 ADB 下載、網址懸停
+  'tb.remote': 'リモート',
+  'tip.remote': 'SSH／Telnet 接続と保存した接続',
+  'sd.save': '保存',
+  'remote.saved': '「リモート」に保存しました',
+  'remote.edit': '編集…',
+  'remote.delete': '削除',
+  'remote.deleteConfirm': '保存した接続「{0}」を削除しますか？',
+  'adb.downloading': 'ADB（platform-tools）をダウンロード中… {0}',
+  'adb.downloaded': 'ADB のダウンロードが完了しました',
+  'adb.downloadFail': 'ADB のダウンロードに失敗しました：{0}',
+  'url.open': '開く',
+  'url.copy': 'リンクをコピー',
 };

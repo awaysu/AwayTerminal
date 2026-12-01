@@ -10,6 +10,7 @@
 //! | `toolbar_copy_paste` | 右鍵「複製且貼上」 | `q{id}US selpaste` |
 //! | `toolbar_paste` | `Paste_Click` → `PasteToActive` → `PasteToTab` | `v{id}US{base64}` |
 //! | `toolbar_clear` | `Clear_Click` | PowerShell/SSH＝Esc → 60ms → Ctrl+L；其餘＝`c{id}` |
+//! | `toolbar_reset` | （新功能：工具列「畫面 ▾ → 重置」） | `R{id}` |
 //! | `toolbar_scroll` | `Page_Click` → `ScrollActive` | `S{id}US{up\|down\|top\|bottom}` |
 //! | `toolbar_search` | 右鍵「搜尋」 | `F` |
 //! | `tab_colors` | `MenuColor_Click` | `P{id}US{fg}US{bg}` |
@@ -100,6 +101,14 @@ pub fn toolbar_clear(
         std::thread::sleep(std::time::Duration::from_millis(60));
         session.write(&[0x0C]); // Ctrl+L：清畫面
     });
+}
+
+/// 重置畫面（新功能，舊版沒有）：畫面亂掉時用。**不清 scrollback、不送任何按鍵**——
+/// 前端 `terminal.js` 的 `R` 分支負責重畫、清字形快取，並對 PTY 送一次「窄一欄 → 原尺寸」
+/// 讓 Claude Code 等全螢幕程式整個重繪。
+#[tauri::command]
+pub fn toolbar_reset(app: AppHandle, id: u32) {
+    emit_host(&app, format!("R{id}"));
 }
 
 /// 翻頁（舊版 `ScrollActive`）。只動視窗、不送任何輸入。

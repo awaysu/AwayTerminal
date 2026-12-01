@@ -28,6 +28,193 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+/// 內建 ADB（2.1.11，使用者要求）：「地端 ▾ → ADB」**不搜尋**，只看固定位置
+/// `<app_local_data_dir>/platform-tools/adb(.exe)`；沒有就依作業系統從 Google 下載
+/// platform-tools 的 zip 解到那裡（檔案是在使用者電腦上直接跟 Google 下載，我們不轉散布）。
+pub fn platform_tools_zip_url() -> &'static str {
+    if cfg!(windows) {
+        "https://dl.google.com/android/repository/platform-tools-latest-windows.zip?hl=zh-tw"
+    } else if cfg!(target_os = "macos") {
+        "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip?hl=zh-tw"
+    } else {
+        "https://dl.google.com/android/repository/platform-tools-latest-linux.zip?hl=zh-tw"
+    }
+}
+
+/// 內建 ADB 放的資料夾（底下是 zip 裡的 `platform-tools/`）。
+pub fn builtin_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    app.path().app_local_data_dir().map_err(|e| e.to_string())
+}
+
+/// 內建 ADB 的完整路徑（不管存不存在）。
+pub fn builtin_path(root: &Path) -> PathBuf {
+    let exe = if cfg!(windows) { "adb.exe" } else { "adb" };
+    root.join("platform-tools").join(exe)
+}
+
+/// zip 下載上限（platform-tools 目前約 7–15 MB；超過 200 MB 一定是連錯東西）。
+const MAX_ZIP_BYTES: u64 = 200 * 1024 * 1024;
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadProgress {
+    got: u64,
+    total: u64,
+}
+
+/// 下載並解壓 platform-tools（阻塞；在 `spawn_blocking` 裡跑）。
+fn download_platform_tools(app: &tauri::AppHandle, root: &Path) -> Result<PathBuf, String> {
+    use std::io::Read;
+    use tauri::Emitter;
+    std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(600)))
+        .user_agent(concat!("AwayTerminal/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into();
+    let resp = agent
+        .get(platform_tools_zip_url())
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(code) => format!("HTTP {code}"),
+            other => other.to_string(),
+        })?;
+    let total: u64 = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut body = resp.into_body().into_reader();
+    let mut data: Vec<u8> = Vec::with_capacity(total.min(MAX_ZIP_BYTES) as usize);
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut last = std::time::Instant::now();
+    let _ = app.emit("adb-download", DownloadProgress { got: 0, total });
+    loop {
+        let n = body.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        data.extend_from_slice(&buf[..n]);
+        if data.len() as u64 > MAX_ZIP_BYTES {
+            return Err("download too large".to_string());
+        }
+        if last.elapsed() >= Duration::from_millis(200) {
+            last = std::time::Instant::now();
+            let _ = app.emit("adb-download", DownloadProgress { got: data.len() as u64, total });
+        }
+    }
+    let _ = app.emit("adb-download", DownloadProgress { got: data.len() as u64, total });
+    // 真的是 zip 嗎（PK\x03\x04；連到錯的東西或被塞了一頁 HTML）
+    if !data.starts_with(b"PK\x03\x04") {
+        return Err("not a zip file".to_string());
+    }
+    let zip = root.join("platform-tools-download.zip");
+    std::fs::write(&zip, &data).map_err(|e| e.to_string())?;
+    // 先解到暫存資料夾，成功了才換上去（解到一半失敗不會留下半套的 platform-tools）
+    let tmp = root.join("platform-tools-extract");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let r = extract_zip(&zip, &tmp);
+    let _ = std::fs::remove_file(&zip);
+    r?;
+    if !builtin_path(&tmp).is_file() {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err("adb not found in the downloaded zip".to_string());
+    }
+    let dst = root.join("platform-tools");
+    let _ = std::fs::remove_dir_all(&dst);
+    std::fs::rename(tmp.join("platform-tools"), &dst).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    #[cfg(unix)]
+    {
+        // python 的 zipfile 不保留執行權限（unzip 有保留，多設一次沒關係）
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(entries) = std::fs::read_dir(&dst) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_file() && p.extension().is_none() {
+                    let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755));
+                }
+            }
+        }
+    }
+    let adb = builtin_path(root);
+    println!("[AwayTerminal] ADB：下載 platform-tools 完成 → {}", adb.display());
+    Ok(adb)
+}
+
+/// 解 zip：不多拉相依，用系統內建的工具（Windows 10 1803+ 與 macOS 都有 bsdtar；
+/// Linux 先試 `unzip`，沒有再用 `bsdtar`、`python3 -m zipfile`）。
+fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
+    use std::ffi::OsStr;
+    let run = |prog: &OsStr, args: &[&OsStr]| -> bool {
+        let mut cmd = Command::new(prog);
+        cmd.args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        cmd.status().map(|s| s.success()).unwrap_or(false)
+    };
+    let z = zip.as_os_str();
+    let d = dest.as_os_str();
+    #[cfg(windows)]
+    {
+        // 指定 System32 的 tar.exe（bsdtar）；不要撿到 PATH 上 Git 的 GNU tar（不認 zip）
+        let sys = std::env::var("SystemRoot").unwrap_or_else(|_| String::from(r"C:\Windows"));
+        let tar = PathBuf::from(sys).join("System32").join("tar.exe");
+        if run(tar.as_os_str(), &[OsStr::new("-xf"), z, OsStr::new("-C"), d]) {
+            return Ok(());
+        }
+        let q = |p: &Path| p.display().to_string().replace('\'', "''");
+        let ps = format!(
+            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+            q(zip),
+            q(dest)
+        );
+        if run(
+            OsStr::new("powershell.exe"),
+            &[OsStr::new("-NoProfile"), OsStr::new("-NonInteractive"), OsStr::new("-Command"), OsStr::new(&ps)],
+        ) {
+            return Ok(());
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if run(OsStr::new("unzip"), &[OsStr::new("-q"), OsStr::new("-o"), z, OsStr::new("-d"), d]) {
+            return Ok(());
+        }
+        if run(OsStr::new("ditto"), &[OsStr::new("-x"), OsStr::new("-k"), z, d]) {
+            return Ok(());
+        }
+        if run(OsStr::new("bsdtar"), &[OsStr::new("-xf"), z, OsStr::new("-C"), d]) {
+            return Ok(());
+        }
+        if run(OsStr::new("python3"), &[OsStr::new("-m"), OsStr::new("zipfile"), OsStr::new("-e"), z, d]) {
+            return Ok(());
+        }
+    }
+    Err("unzip failed".to_string())
+}
+
+/// 「地端 ▾ → ADB」沒有內建 adb 時：下載 platform-tools，回傳 adb 的路徑。
+/// 進度以 `adb-download` 事件（`{got, total}`）送給前端。
+#[tauri::command]
+pub async fn adb_download(app: tauri::AppHandle) -> Result<String, String> {
+    let root = builtin_root(&app)?;
+    let app2 = app.clone();
+    let adb = tokio::task::spawn_blocking(move || download_platform_tools(&app2, &root))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(adb.display().to_string())
+}
+
 /// 官方 platform-tools 下載頁（找不到 adb 時提示使用者自己裝；同舊版）。
 pub const ADB_DOWNLOAD_URL: &str = "https://developer.android.com/tools/releases/platform-tools";
 
@@ -200,9 +387,20 @@ pub fn command_line(adb: &Path, serial: Option<&str>) -> String {
 /// - `adbPath`：自訂連線裡填的路徑（優先用它，同舊版）
 /// - 回 `{ adb: null }` ＝找不到 adb → 前端提示安裝（`adb.notInstalled` ＋ 下載頁）
 /// - 回 `{ devices: [] }` ＝沒有裝置 → 前端提示（`adb.noDevice`）
+///
+/// 2.1.11 起：`builtin = true`（「地端 ▾ → ADB」）**不搜尋**，只看固定位置（[`builtin_path`]）；
+/// 沒有就回 `{ adb: null }`，前端改走下載（[`adb_download`]）。
 #[tauri::command]
-pub async fn adb_devices(adb_path: Option<String>) -> Result<serde_json::Value, String> {
-    let found = resolve_path(adb_path.as_deref());
+pub async fn adb_devices(
+    app: tauri::AppHandle,
+    adb_path: Option<String>,
+    builtin: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let found = if builtin.unwrap_or(false) {
+        Some(builtin_path(&builtin_root(&app)?)).filter(|p| p.is_file())
+    } else {
+        resolve_path(adb_path.as_deref())
+    };
     let Some(adb) = found else {
         println!("[AwayTerminal] ADB：找不到 adb（PATH／ANDROID_HOME／Android Studio 都沒有）");
         return Ok(serde_json::json!({

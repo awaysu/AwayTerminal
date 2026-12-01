@@ -10,7 +10,7 @@ export default {
 
 
   // 工具列（舊版 tb.*）
-  'tb.new': 'Neuer Tab',
+  'tb.new': 'Lokal',
   'tb.powershell': 'PowerShell',
   'tb.terminal': 'Terminal',
   'tb.split': 'Teilen',
@@ -52,12 +52,12 @@ export default {
   'tb.copy': 'Kopieren',
   'tb.paste': 'Als Text einfügen',
   'tb.copyall': 'Alles kopieren',
-  'tb.clear': 'Bildschirm löschen',
+  'tb.clear': 'Bildschirm',
   'tb.page': 'Blättern',
   'tip.copy': 'Auswahl kopieren',
   'tip.paste': 'Zwischenablage als reinen Text einfügen',
   'tip.copyall': 'Gesamten Puffertext kopieren',
-  'tip.clear': 'Bildschirm löschen',
+  'tip.clear': 'Bildschirm löschen oder zurücksetzen',
   'tip.page': 'Ansicht blättern (Seite auf/ab, Anfang/Ende)',
 
   // 翻頁下拉（舊版 page.*）
@@ -65,6 +65,9 @@ export default {
   'page.down': 'Seite nach unten',
   'page.top': 'Zum Anfang',
   'page.bottom': 'Zum Ende',
+  // 工具列「畫面 ▾」下拉
+  'screen.clear': 'Löschen',
+  'screen.reset': 'Zurücksetzen (bei Darstellungsfehlern)',
 
   // 終端機右鍵選單（舊版 ctx.*）
   'ctx.copy': 'Kopieren',
@@ -236,8 +239,9 @@ export default {
   'exit.title': 'AwayTerminal beenden',
   'exit.body': 'Programm beenden?',
   'exit.connected': 'Es sind noch {0} Tab(s) verbunden (SSH / Telnet / serieller Port).',
-  // 文字逐字照舊版 Loc 的 exit.restore
-  'exit.restore': 'Aktuelle Tabs beim nächsten Start wiederherstellen (mit Bildschirmverlauf)',
+  'exit.restore': 'Aktuelle Tabs beim nächsten Start wiederherstellen',
+  // 恢復分頁的子選項：沒勾＝只恢復分頁、不倒回畫面上的舊訊息
+  'exit.history': 'Beim nächsten Start bisherige Ausgabe einschließen',
   'exit.go': 'Beenden',
   // {0} = 分頁數
   'restore.done': '{0} Tab(s) wiederhergestellt',
@@ -882,4 +886,17 @@ export default {
   'quota.updatedNow': 'gerade aktualisiert',
   'quota.updatedAgo': 'vor {0} Min. aktualisiert',
   'quota.claudeNote': 'Nur aus AwayTerminal gestartete Claude-Code-Sitzungen aktualisieren dies',
+  // 2.1.11：遠端 ▾（儲存的 SSH／Telnet）、內建 ADB 下載、網址懸停
+  'tb.remote': 'Remote',
+  'tip.remote': 'SSH/Telnet-Verbindungen und gespeicherte Hosts',
+  'sd.save': 'Speichern',
+  'remote.saved': 'Unter „Remote“ gespeichert',
+  'remote.edit': 'Bearbeiten…',
+  'remote.delete': 'Löschen',
+  'remote.deleteConfirm': 'Gespeicherte Verbindung „{0}“ löschen?',
+  'adb.downloading': 'ADB (platform-tools) wird heruntergeladen… {0}',
+  'adb.downloaded': 'ADB heruntergeladen',
+  'adb.downloadFail': 'ADB-Download fehlgeschlagen: {0}',
+  'url.open': 'Öffnen',
+  'url.copy': 'Link kopieren',
 };

@@ -168,8 +168,10 @@ fn capture(app: &AppHandle, ids: &[u32], timeout: Duration) -> Vec<(u32, String)
 
 /// 關閉程式時把可恢復的分頁存起來。`restore = false` ＝清空紀錄（同舊版沒勾的情形）。
 ///
+/// `history = false` ＝只存分頁清單、不存畫面上的舊訊息（離開對話框「下次開啟包含上次訊息」沒勾）。
+///
 /// 回傳存了幾個分頁（`--verify` 與後端 log 用）。
-pub fn save(app: &AppHandle, restore: bool) -> usize {
+pub fn save(app: &AppHandle, restore: bool, history: bool) -> usize {
     let Some(settings) = app.try_state::<Arc<SettingsStore>>() else {
         return 0;
     };
@@ -189,7 +191,7 @@ pub fn save(app: &AppHandle, restore: bool) -> usize {
         crate::agent::annotate_saved(&teams, &mut entries);
     }
     // `restoreBufferLines = 0` ＝不保留畫面（同舊版：只存分頁、不存 scrollback）
-    let ids: Vec<u32> = if settings.get().restore_buffer_lines > 0 {
+    let ids: Vec<u32> = if history && settings.get().restore_buffer_lines > 0 {
         entries.iter().map(|(id, _)| *id).collect()
     } else {
         Vec::new()
@@ -306,7 +308,7 @@ pub fn emit_buffer(app: &AppHandle, id: u32, index: Option<usize>) {
 /// 同 [`exit_confirm`]：必須 async，否則等不到前端的回覆。
 #[tauri::command]
 pub async fn restore_verify_save(app: AppHandle) -> usize {
-    tokio::task::spawn_blocking(move || save(&app, true))
+    tokio::task::spawn_blocking(move || save(&app, true, true))
         .await
         .unwrap_or(0)
 }
@@ -316,7 +318,7 @@ pub async fn restore_verify_save(app: AppHandle) -> usize {
 pub async fn restore_verify_clear(app: AppHandle) -> usize {
     let n = tokio::task::spawn_blocking({
         let app = app.clone();
-        move || save(&app, false)
+        move || save(&app, false, true)
     })
     .await
     .unwrap_or(0);
@@ -344,7 +346,13 @@ fn file_time(path: &std::path::Path) -> String {
 /// 而同步 command 在 tauri 2 是跑在**主執行緒**上——擋住主執行緒的話 webview 的 IPC
 /// 根本進不來，答案永遠等不到（`--verify` 實際踩到：「存下 2 個分頁」卻一個畫面都沒存到）。
 #[tauri::command]
-pub async fn exit_confirm(app: AppHandle, restore: bool, update_md: Option<bool>) {
+pub async fn exit_confirm(
+    app: AppHandle,
+    restore: bool,
+    history: Option<bool>,
+    update_md: Option<bool>,
+) {
+    let history = history.unwrap_or(true);
     // 舊版 1.2.6：確認離開就先把視窗藏起來＝使用者看到的是「立刻關掉」，
     // 存畫面／設定都在看不見的狀態下做完。藏起來的 webview 照樣處理訊息（`q…save` 回得來）。
     if let Some(win) = app.get_webview_window("main") {
@@ -352,20 +360,22 @@ pub async fn exit_confirm(app: AppHandle, restore: bool, update_md: Option<bool>
     }
     let n = {
         let app = app.clone();
-        tokio::task::spawn_blocking(move || save(&app, restore))
+        tokio::task::spawn_blocking(move || save(&app, restore, history))
             .await
             .unwrap_or(0)
     };
     // 「離開前更新 CLAUDE.md」的勾選狀態也記住（舊版 `AppSettings.ExitUpdateMd`）
-    if let Some(md) = update_md {
-        if let Some(store) = app.try_state::<Arc<crate::settings::SettingsStore>>() {
+    // 「包含上次訊息」也一樣記住（恢復分頁的子選項）
+    if let Some(store) = app.try_state::<Arc<crate::settings::SettingsStore>>() {
+        store.update(|s| s.exit_restore_history = history);
+        if let Some(md) = update_md {
             store.update(|s| s.exit_update_md = md);
-            store.flush();
         }
+        store.flush();
     }
     // 遠端在跑就送一則「已離線」（舊版 `NotifyOfflineBlocking`，在 exit 之前）
     crate::telegram::remote::notify_offline();
-    println!("[AwayTerminal] 離開：恢復分頁={restore}，存了 {n} 個分頁");
+    println!("[AwayTerminal] 離開：恢復分頁={restore}，含舊訊息={history}，存了 {n} 個分頁");
     app.exit(0);
 }
 

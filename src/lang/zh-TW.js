@@ -8,7 +8,7 @@ export default {
 
 
   // 工具列（舊版 tb.*）
-  'tb.new': '新分頁',
+  'tb.new': '地端',
   'tb.powershell': 'PowerShell',
   'tb.terminal': '終端機',
   'tb.split': '視窗分割',
@@ -50,12 +50,12 @@ export default {
   'tb.copy': '複製',
   'tb.paste': '純文字貼上',
   'tb.copyall': '複製全部',
-  'tb.clear': '清除畫面',
+  'tb.clear': '畫面',
   'tb.page': '翻頁',
   'tip.copy': '複製選取的文字',
   'tip.paste': '把剪貼簿內容以純文字貼進終端機',
   'tip.copyall': '複製全部緩衝文字',
-  'tip.clear': '清除畫面',
+  'tip.clear': '清除或重置畫面',
   'tip.page': '捲動畫面（上/下一頁、最上/最下面）',
 
   // 翻頁下拉（舊版 page.*）
@@ -63,6 +63,9 @@ export default {
   'page.down': '下一頁',
   'page.top': '移到最上面',
   'page.bottom': '移到最下面',
+  // 工具列「畫面 ▾」下拉
+  'screen.clear': '清除',
+  'screen.reset': '重置（畫面亂掉時）',
 
   // 終端機右鍵選單（舊版 ctx.*）
   'ctx.copy': '複製',
@@ -242,8 +245,9 @@ export default {
   'exit.body': '要關閉程式嗎？',
   // {0} = 連線中的分頁數（TASK-030：有 SSH／Telnet／連接埠分頁連著時的紅字提醒）
   'exit.connected': '目前還有 {0} 個連線中的分頁（SSH／Telnet／連接埠）。',
-  // 文字逐字照舊版 Loc 的 exit.restore
-  'exit.restore': '下次開啟恢復目前分頁（含畫面上的舊訊息）',
+  'exit.restore': '下次開啟恢復目前分頁',
+  // 恢復分頁的子選項：沒勾＝只恢復分頁、不倒回畫面上的舊訊息
+  'exit.history': '下次開啟包含上次訊息',
   'exit.go': '離開',
   // {0} = 分頁數
   'restore.done': '已恢復 {0} 個分頁',
@@ -899,4 +903,17 @@ export default {
   'quota.updatedNow': '剛剛更新',
   'quota.updatedAgo': '{0} 分鐘前更新',
   'quota.claudeNote': '只有從 AwayTerminal 開的 Claude Code 會更新這裡',
+  // 2.1.11：遠端 ▾（儲存的 SSH／Telnet）、內建 ADB 下載、網址懸停
+  'tb.remote': '遠端',
+  'tip.remote': 'SSH／Telnet 連線與儲存的連線',
+  'sd.save': '儲存',
+  'remote.saved': '已儲存到「遠端」',
+  'remote.edit': '編輯…',
+  'remote.delete': '刪除',
+  'remote.deleteConfirm': '要刪除儲存的連線「{0}」嗎？',
+  'adb.downloading': '正在下載 ADB（platform-tools）… {0}',
+  'adb.downloaded': 'ADB 下載完成',
+  'adb.downloadFail': '下載 ADB 失敗：{0}',
+  'url.open': '開啟',
+  'url.copy': '複製連結',
 };

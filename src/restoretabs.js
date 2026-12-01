@@ -27,6 +27,7 @@ function applyTexts() {
   $('exitdlg-title').textContent = T['exit.title'];
   $('exitdlg-body').textContent = T['exit.body'];
   $('ex-l-restore').textContent = T['exit.restore'];
+  $('ex-l-history').textContent = T['exit.history'];
   $('ex-l-md').textContent = T['exit.updateMd'];
   el.go.textContent = T['exit.go'];
   el.cancel.textContent = T['dlg.cancel'];
@@ -153,6 +154,8 @@ export async function initExitDialog() {
   el.root = $('exitdlg');
   el.warn = $('exitdlg-warn');
   el.restore = $('ex-restore');
+  el.history = $('ex-history');
+  el.historyLabel = $('ex-l-history');
   el.md = $('ex-md');
   el.mdLabel = $('ex-l-md');
   el.busy = $('ex-busy');
@@ -161,6 +164,20 @@ export async function initExitDialog() {
 
   onLangChange(applyTexts);
 
+  // 「包含上次訊息」「更新 CLAUDE.md」是「恢復目前分頁」的子選項：沒勾恢復就停用（勾選狀態保留，
+  // 重新勾恢復時照原樣回來）。`mdAvailable`＝有沒有一般的 Claude Code 分頁（另一個停用條件）。
+  let mdAvailable = false;
+  let mdSaved = false; // 沒有 Claude Code 分頁時，不要把使用者原本的勾選洗掉
+  const syncSubs = () => {
+    const on = el.restore.checked;
+    el.history.disabled = !on;
+    el.historyLabel.style.opacity = on ? '' : '0.5';
+    const mdOn = on && mdAvailable;
+    el.md.disabled = !mdOn;
+    el.mdLabel.style.opacity = mdOn ? '' : '0.5';
+  };
+  el.restore.addEventListener('change', syncSubs);
+
   // 勾了「離開前更新 CLAUDE.md」就先請 Claude Code 分頁寫完再真的離開（舊版 ExitDialog 的
   // `UpdateAction`：對話框停在原地、顯示「正在請 Claude Code 更新 CLAUDE.md，請稍候…」、
   // 按鈕停用）。代理團隊的格不算——好幾個 agent 同時改同一份會互相覆蓋。
@@ -168,11 +185,13 @@ export async function initExitDialog() {
   const leave = async () => {
     if (leaving) return;
     leaving = true;
-    const updateMd = el.md.checked && !el.md.disabled;
+    const updateMd = el.restore.checked && el.md.checked && !el.md.disabled;
+    // 記住的勾選（下次對話框開起來用）：子選項照勾選框本身，不管當下是不是被停用
+    const mdRemember = mdAvailable ? el.md.checked : mdSaved;
     if (updateMd) {
       el.busy.hidden = false;
       el.busy.textContent = T['exit.updating'];
-      el.go.disabled = el.cancel.disabled = el.md.disabled = true;
+      el.go.disabled = el.cancel.disabled = el.md.disabled = el.history.disabled = el.restore.disabled = true;
       try {
         await invoke('claude_md_update');
       } catch (e) {
@@ -180,7 +199,11 @@ export async function initExitDialog() {
       }
     }
     el.root.hidden = true;
-    invoke('exit_confirm', { restore: el.restore.checked, updateMd }).catch(() => {});
+    invoke('exit_confirm', {
+      restore: el.restore.checked,
+      history: el.history.checked,
+      updateMd: mdRemember,
+    }).catch(() => {});
   };
   const stay = () => {
     if (leaving) return; // 已經在等 CLAUDE.md 寫完，取消鈕是停用的
@@ -197,9 +220,11 @@ export async function initExitDialog() {
   });
 
   await listen('exit-request', async (e) => {
-    // payload：`{ restore, updateMd }`（上次的勾選狀態）
+    // payload：`{ restore, history, updateMd }`（上次的勾選狀態）
     const p = e.payload && typeof e.payload === 'object' ? e.payload : {};
     el.restore.checked = p.restore !== false;
+    el.restore.disabled = false;
+    el.history.checked = p.history !== false;
     // 有連線中的分頁（SSH／Telnet／連接埠，且不是斷線等重連狀態）→ 紅字提醒（TASK-030）
     let live = 0;
     try {
@@ -221,9 +246,10 @@ export async function initExitDialog() {
     } catch {
       // 查不到就當成沒有（勾選框停用）
     }
-    el.md.disabled = !available;
-    el.md.checked = available && p.updateMd === true;
-    el.mdLabel.style.opacity = available ? '' : '0.5';
+    mdAvailable = available;
+    mdSaved = p.updateMd === true;
+    el.md.checked = available && mdSaved;
+    syncSubs();
     el.root.hidden = false;
     el.go.focus();
   });
