@@ -1,7 +1,7 @@
 # CLAUDE.md — AwayTerminal（2.x）
 
 AwayTerminal（https://github.com/awaysu/AwayTerminal ，C# WPF + WebView2 + xterm.js，僅 Windows）的**跨平台重寫版**。
-目前狀態（2026-09-26）：**規劃完成，尚未動工**。下一步＝階段 1 技術驗證。
+目前狀態（2026-12-02）：**已發佈 2.1.13**（Windows 安裝版／免安裝版、Linux .deb／.rpm；macOS DMG 卡在 Apple 公證——開發者帳號的新協議未接受，notarytool 回 403）。版本變更見 `CHANGELOG.md`，發佈流程見 `docs/RELEASE.md`。
 
 ## 目標
 1. **所有原本的功能都要有**，而且**行為相容**——舊版使用上沒有問題（尤其二次輸入文字、注音組字、Claude Code 多行貼上等已調好的行為），新版不可退步。
@@ -98,6 +98,9 @@ AwayTerminal（https://github.com/awaysu/AwayTerminal ，C# WPF + WebView2 + xte
   - 上傳 awaysu.cc：`api.php?action=upload`，`platform=linux`，deb、rpm 各呼叫一次（同平台＋同副檔名會自動取代舊檔）。網站 Linux 平台接受 appimage／deb／rpm／tar.gz（deb、rpm 是網站 1.3.2／1.3.3 加的）。
   - 密碼只從環境變數讀（例如 `AWAYSU_API_PASSWORD`），**絕不寫進 repo 或 commit**。
 - 對使用者一律用繁體中文。
+- **連線輸出不要直接用 tauri 內建 `Channel`**（2026-12-02，2.1.13）：它照編號依序交付，掉一包就整個分頁停住。改用 `src/outchannel.js` 的 `OutputChannel`（缺包等 2 秒就跳過）。**升級 `@tauri-apps/api` 時跑 `node scripts/test-outchannel.mjs`**；對照組不再停住＝上游修好了，可考慮拿掉。
+- **`src/writeguard.js` 動到 xterm 的私有欄位**（2.1.12）：攔住 xterm 解析例外、避免輸出佇列永久停住。**升級 xterm 時跑 `node scripts/test-writeguard.mjs`**。
+- 畫面卡住類問題先看 `%LOCALAPPDATA%\com.awaysu.awayterminal\diag.log`（2.1.12 起；2.1.13 加了每一關的計數與「重置」時的兩份快照判斷）。
 
 ## 風險 / 待驗證
 **高風險（可能推翻做法，階段 1 就驗證）**
