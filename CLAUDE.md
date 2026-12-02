@@ -1,7 +1,7 @@
 # CLAUDE.md — AwayTerminal（2.x）
 
 AwayTerminal（https://github.com/awaysu/AwayTerminal ，C# WPF + WebView2 + xterm.js，僅 Windows）的**跨平台重寫版**。
-目前狀態（2026-12-02）：**已發佈 2.1.13**（Windows 安裝版／免安裝版、Linux .deb／.rpm；macOS DMG 卡在 Apple 公證——開發者帳號的新協議未接受，notarytool 回 403）。版本變更見 `CHANGELOG.md`，發佈流程見 `docs/RELEASE.md`。
+目前狀態（2026-12-02）：**已發佈 2.1.13**（Windows 安裝版／免安裝版、macOS DMG（已公證，Apple 新協議 12-02 已接受）、Linux .deb／.rpm）。版本變更見 `CHANGELOG.md`，發佈流程見 `docs/RELEASE.md`。
 
 ## 目標
 1. **所有原本的功能都要有**，而且**行為相容**——舊版使用上沒有問題（尤其二次輸入文字、注音組字、Claude Code 多行貼上等已調好的行為），新版不可退步。
