@@ -244,6 +244,20 @@ export function createGlPool({ WebglAddon, log = () => {}, max = 12, root = docu
     /** 測試／診斷用。 */
     stats: () => ({ panes: panes.size, webgl: glCount(), max }),
     isWebgl: (term) => !!(panes.get(term) && panes.get(term).addon),
+    /**
+     * 「重置」用（2.1.12）：把這個 pane 的 WebGL 整個卸掉再重掛一個新的 context（canvas 壞掉、
+     * 畫面不更新時的保險），並清掉「一分鐘內被收回 3 次」的冷卻。回傳現在是不是 WebGL。
+     */
+    reset(term) {
+      const st = panes.get(term);
+      if (!st) return false;
+      release(st);
+      st.losses = [];
+      st.cooldownUntil = 0;
+      const ok = isShown(st) && acquire(st);
+      onSwap();
+      return ok;
+    },
     sweep,
   };
 }

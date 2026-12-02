@@ -1087,6 +1087,8 @@
       // ③ 對 PTY 送「窄一欄 → 原尺寸」兩次 resize：Claude Code／vim 等全螢幕程式收到 SIGWINCH 會整個重繪；
       //    xterm 本身的尺寸不動，所以不會 reflow 舊訊息。
       var rz = terms[rest]; if (!rz) return;
+      // ⓪ 2.1.12：輸出佇列卡住（畫面停在最後一行）就重新啟動、WebGL 換新 context（main.js／writeguard.js）
+      try { if (window.AwayRescue) window.AwayRescue(rz.term, rest); } catch (e) {}
       try { rz.term.write("\x1b(B\x1b)B\x0f\x1b[0m"); } catch (e) {}
       try { if (rz.term.clearTextureAtlas) rz.term.clearTextureAtlas(); } catch (e) {}
       try { rz.term.refresh(0, rz.term.rows - 1); } catch (e) {}

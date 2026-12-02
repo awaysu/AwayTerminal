@@ -164,15 +164,16 @@ export async function initExitDialog() {
 
   onLangChange(applyTexts);
 
-  // 「包含上次訊息」「更新 CLAUDE.md」是「恢復目前分頁」的子選項：沒勾恢復就停用（勾選狀態保留，
-  // 重新勾恢復時照原樣回來）。`mdAvailable`＝有沒有一般的 Claude Code 分頁（另一個停用條件）。
+  // 「包含上次訊息」是「恢復目前分頁」的子選項：沒勾恢復就停用（勾選狀態保留，重新勾恢復時照原樣回來）。
+  // 「更新 CLAUDE.md」和「恢復目前分頁」各自獨立（2.1.12 使用者指定），只看 `mdAvailable`
+  // ＝有沒有一般的 Claude Code 分頁。
   let mdAvailable = false;
   let mdSaved = false; // 沒有 Claude Code 分頁時，不要把使用者原本的勾選洗掉
   const syncSubs = () => {
     const on = el.restore.checked;
     el.history.disabled = !on;
     el.historyLabel.style.opacity = on ? '' : '0.5';
-    const mdOn = on && mdAvailable;
+    const mdOn = mdAvailable;
     el.md.disabled = !mdOn;
     el.mdLabel.style.opacity = mdOn ? '' : '0.5';
   };
@@ -185,7 +186,7 @@ export async function initExitDialog() {
   const leave = async () => {
     if (leaving) return;
     leaving = true;
-    const updateMd = el.restore.checked && el.md.checked && !el.md.disabled;
+    const updateMd = el.md.checked && !el.md.disabled;
     // 記住的勾選（下次對話框開起來用）：子選項照勾選框本身，不管當下是不是被停用
     const mdRemember = mdAvailable ? el.md.checked : mdSaved;
     if (updateMd) {

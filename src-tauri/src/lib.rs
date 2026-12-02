@@ -106,6 +106,7 @@ pub fn run() {
             commands::ping,
             commands::report_renderer,
             commands::log_line,
+            commands::diag_line,
             commands::conpty_backend,
             commands::session_create,
             commands::session_write,

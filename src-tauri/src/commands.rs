@@ -75,6 +75,36 @@ pub fn log_line(msg: String) {
     println!("[AwayTerminal] {msg}");
 }
 
+/// 診斷檔（2.1.12）：前端把「畫面卡住」之類只在使用者機器上發生的事件寫進
+/// `<app_local_data_dir>/diag.log`。安裝版沒有 console，stdout 看不到，只能靠這個檔案。
+/// 超過 1 MB 就改名成 `diag.old.log` 重來（只留一份舊的）。
+#[tauri::command]
+pub fn diag_line(app: AppHandle, msg: String) {
+    let Ok(dir) = app.path().app_local_data_dir() else {
+        return;
+    };
+    let _ = append_diag(&dir, &msg);
+}
+
+fn append_diag(dir: &std::path::Path, msg: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    const MAX: u64 = 1024 * 1024;
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join("diag.log");
+    if std::fs::metadata(&path).map(|m| m.len() > MAX).unwrap_or(false) {
+        let _ = std::fs::rename(&path, dir.join("diag.old.log"));
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+    let line: String = msg.chars().take(4000).collect();
+    writeln!(
+        f,
+        "{} v{} {}",
+        chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+        env!("CARGO_PKG_VERSION"),
+        line.replace(['\r', '\n'], " ")
+    )
+}
+
 /// 目前使用的 ConPTY 主機（前端可印在終端第一行）。
 #[tauri::command]
 pub fn conpty_backend() -> String {

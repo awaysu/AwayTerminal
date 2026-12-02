@@ -22,6 +22,7 @@ import { bridgeReady, launchReady, log, createSession } from './bridge.js';
 import { loadAppFonts, fontReady } from './appfonts.js';
 import { createGlPool } from './glpool.js';
 import { keepScrollOnClear } from './scrollkeep.js';
+import { guardWrites, kickWrites } from './writeguard.js';
 import { loadAdapter as loadImeAdapter, engineInfo } from './ime/detect.js';
 import { initTabBar, currentTabState, askYesNo, showInfo, showUrlMenu, toast } from './tabbar.js';
 import { T, fmt } from './strings.js';
@@ -112,6 +113,13 @@ window.AwayWebgl = function (term, id) {
   }
   activeRenderer = renderer;
   console.log('[AwayTerminal] renderer =', renderer);
+  // 解析輸出時一次例外就讓分頁永遠停在那一行（xterm WriteBuffer 不會再排下一輪）→ 攔下來、
+  // 看門狗重新啟動佇列（2.1.12，細節在 writeguard.js）。例外寫進診斷檔，下次才查得到是誰拋的。
+  try {
+    guardWrites(term, id, diag);
+  } catch (e) {
+    diag(`[writeguard] pane ${id} 掛不上：${e && e.message ? e.message : e}`);
+  }
   // 捲上去看舊訊息時程式清掉 scrollback 重印 → 留在原位，不被丟到最上面（細節在 scrollkeep.js）
   try {
     keepScrollOnClear(term);
@@ -126,6 +134,34 @@ window.AwayWebgl = function (term, id) {
     invoke('report_renderer', { renderer }).catch(() => {});
   }
   return renderer;
+};
+
+/**
+ * 寫一行到診斷檔（`<app_local_data_dir>/diag.log`，2.1.12）：安裝版沒有 console、stdout 也看不到，
+ * 畫面卡住這類只在使用者機器上發生的問題要靠這個檔案。同一行也送到 stdout（dev 時看得到）。
+ */
+function diag(msg) {
+  log(msg);
+  invoke('diag_line', { msg: String(msg) }).catch(() => {});
+}
+window.AwayDiag = diag;
+
+/**
+ * 工具列「畫面 ▾ → 重置」（terminal.js 的 `R`）額外做的救援（2.1.12）：
+ * 輸出佇列卡住就重新啟動；WebGL 的 pane 整個換一個新的 context（canvas 壞掉不更新時）。
+ */
+window.AwayRescue = function (term, id) {
+  kickWrites(term).then((kicked) => {
+    if (kicked) diag(`[rescue] pane ${id} 重置：輸出佇列原本卡住，已重新啟動`);
+  });
+  if (glPool && activeRenderer !== 'DOM') {
+    try {
+      const gl = glPool.reset(term);
+      diag(`[rescue] pane ${id} 重置：重掛渲染器 → ${gl ? 'WebGL' : 'DOM'}`);
+    } catch (e) {
+      diag(`[rescue] pane ${id} 重掛渲染器失敗：${e && e.message ? e.message : e}`);
+    }
+  }
 };
 
 /** 關於頁／診斷用：目前實際在用的渲染器（走 WebGL 名額管理時問 pool：看得見的 pane 現在用什麼畫）。 */
