@@ -23,6 +23,7 @@ import { loadAppFonts, fontReady } from './appfonts.js';
 import { createGlPool } from './glpool.js';
 import { keepScrollOnClear } from './scrollkeep.js';
 import { guardWrites, kickWrites } from './writeguard.js';
+import { initDiagWatch, watchTerm, rescueSnapshot } from './diagwatch.js';
 import { loadAdapter as loadImeAdapter, engineInfo } from './ime/detect.js';
 import { initTabBar, currentTabState, askYesNo, showInfo, showUrlMenu, toast } from './tabbar.js';
 import { T, fmt } from './strings.js';
@@ -120,6 +121,12 @@ window.AwayWebgl = function (term, id) {
   } catch (e) {
     diag(`[writeguard] pane ${id} 掛不上：${e && e.message ? e.message : e}`);
   }
+  // 記這個 pane 的解析／繪製時間（2.1.13，卡住時的快照用；細節在 diagwatch.js）
+  try {
+    watchTerm(term, id);
+  } catch {
+    /* 只是診斷 */
+  }
   // 捲上去看舊訊息時程式清掉 scrollback 重印 → 留在原位，不被丟到最上面（細節在 scrollkeep.js）
   try {
     keepScrollOnClear(term);
@@ -145,12 +152,16 @@ function diag(msg) {
   invoke('diag_line', { msg: String(msg) }).catch(() => {});
 }
 window.AwayDiag = diag;
+// 卡住時要看得出資料停在哪一段（2.1.13）：啟動環境、沒人接住的例外、前後端對帳
+initDiagWatch({ invoke, diag, renderer: () => String(window.AwayActiveRenderer ? window.AwayActiveRenderer() : '?') });
 
 /**
  * 工具列「畫面 ▾ → 重置」（terminal.js 的 `R`）額外做的救援（2.1.12）：
  * 輸出佇列卡住就重新啟動；WebGL 的 pane 整個換一個新的 context（canvas 壞掉不更新時）。
  */
 window.AwayRescue = function (term, id) {
+  // 使用者按重置＝他覺得畫面不對：記一份各關的快照，1.5 秒後再比一次（2.1.13）
+  rescueSnapshot(id);
   kickWrites(term).then((kicked) => {
     if (kicked) diag(`[rescue] pane ${id} 重置：輸出佇列原本卡住，已重新啟動`);
   });

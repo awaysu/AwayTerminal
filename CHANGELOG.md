@@ -5,6 +5,30 @@
 
 ---
 
+## 2.1.13（2026-12-02）
+
+- **再修一次分頁畫面停在最後下指令的那一行**（使用者回報，Windows 2.1.12；這次 `diag.log` 是空的——xterm 的輸出佇列
+  沒有卡，是資料根本沒進到 xterm）：tauri 內建的 `Channel` 照編號依序交付，前一包沒到就把後面的全部扣住。前一包有兩種
+  情況永遠不會來——1024 bytes 以上的輸出是後端叫前端 `invoke(…fetch)` 回來拿的，失敗只有 `.catch(console.error)`；
+  或者 `onmessage` 拋例外（`core.js` 先呼叫再把編號加一）。之後每一包都排在 pending 裡不交付，「重置」「清除」只動得到
+  xterm 所以救不回來。現在連線輸出改用自己的 `OutputChannel`（`src/outchannel.js`，後端不用改）：`onmessage` 拋例外
+  照樣往下走；缺的那一包等 2 秒沒來就跳過、把後面的補上（最多掉一包輸出，不會整個分頁停住）。
+- 上面的事件與跟 channel 有關的 `console.error` 都寫進 `diag.log`，下次發生時看得出是哪一條路。
+- **診斷加強**（`src/diagwatch.js`、`src-tauri/src/diag.rs`；只寫 `diag.log`，不改任何行為）——輸出從程式到螢幕的
+  每一關都有計數（PTY → pump → IPC → channel → xterm 佇列 → 渲染），下次再卡住時看得出停在哪一關：
+  - 啟動時記一行環境（WebView 版本等）；沒人接住的例外（`error`／`unhandledrejection`）也記。
+  - 每 3 秒前後端對帳一次（視窗看得見時）：後端送出的比前端收到的多、差額連續兩輪沒變 → `[stall] … 掉在 IPC`；
+    pump 有緩衝卻沒送出 → `[stall] … 卡在 pump`。
+  - **按「畫面 ▾ → 重置」會記兩份快照**（當下與 1.5 秒後）並寫出判斷：重置會讓程式整個重繪，所以這 1.5 秒內每一關
+    都該有進度，哪一關沒動就是卡在哪（`[snap] … 判斷：卡在 IPC／pump／xterm 輸出佇列／渲染／程式沒有新輸出`）。
+    **畫面卡住時請先按一次「重置」再關分頁**，紀錄才會留下來。
+  - 後端：pump 的 `channel.send` 失敗（之後這個分頁不會再有輸出）與輸出被丟掉都會記；新增 `out_stats` command。
+- 新增 `scripts/test-outchannel.mjs`（純 node，含內建 `Channel` 的對照組）。**升級 @tauri-apps/api 時要跑**：
+  對照組不再停住＝上游修好了，可以考慮拿掉 `outchannel.js`。
+- 新增 `scripts/test-diagwatch.mjs`（對帳與判斷的邏輯，含不可誤報的情況）。
+
+---
+
 ## 2.1.12（2026-12-02）
 
 - **修正分頁畫面停在最後下指令的那一行、「重置」「清除」都救不回來**（使用者回報，Windows 2.1.11）：xterm 6 解析輸出時

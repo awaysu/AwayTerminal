@@ -9,7 +9,9 @@
 //
 // 協定對照表在 docs/PROTOCOL.md。
 
-import { invoke, Channel } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
+import { OutputChannel, teeChannelErrors } from './outchannel.js';
+import { noteToTerm } from './diagwatch.js';
 import { listen } from '@tauri-apps/api/event';
 import { restoreSavedTabs } from './restoretabs.js';
 
@@ -30,6 +32,12 @@ const openSessions = new Set();
 
 function log(msg) {
   invoke('log_line', { msg: String(msg) }).catch(() => {});
+}
+
+/** 寫進診斷檔（main.js 的 `AwayDiag`；還沒載好就退回 log）。 */
+function diag(msg) {
+  if (typeof window.AwayDiag === 'function') window.AwayDiag(msg);
+  else log(msg);
 }
 
 /**
@@ -145,7 +153,10 @@ function flushPending() {
   for (const [id, chunks] of [...pendingOut]) {
     if (!term.hasTerm(id)) continue;
     pendingOut.delete(id);
-    for (const c of chunks) term.writeOutput(id, c);
+    for (const c of chunks) {
+      term.writeOutput(id, c);
+      noteToTerm(id, c.length);
+    }
   }
 }
 
@@ -153,6 +164,7 @@ function onOutput(id, bytes) {
   const term = window.AwayTerm;
   if (term && term.hasTerm(id)) {
     term.writeOutput(id, bytes);
+    noteToTerm(id, bytes.length);
     return;
   }
   // `n` 還沒被 terminal.js 處理到（event 與 invoke 回覆的先後不保證）→ 扣住，別丟掉
@@ -354,7 +366,10 @@ export async function createSession(opts = {}) {
     }
   }
   const holder = { id: null, pending: [] };
-  const onEvent = new Channel();
+  // tauri 內建的 `Channel` 掉一包就整條停住（畫面停在最後下指令那一行，2.1.13）→ 用自己的，
+  // 細節在 outchannel.js。後端不用改。
+  teeChannelErrors(diag);
+  const onEvent = new OutputChannel({ report: diag, label: () => holder.id });
   onEvent.onmessage = (m) => {
     if (m instanceof ArrayBuffer) {
       const u8 = new Uint8Array(m);

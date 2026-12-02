@@ -79,30 +79,15 @@ pub fn log_line(msg: String) {
 /// `<app_local_data_dir>/diag.log`。安裝版沒有 console，stdout 看不到，只能靠這個檔案。
 /// 超過 1 MB 就改名成 `diag.old.log` 重來（只留一份舊的）。
 #[tauri::command]
-pub fn diag_line(app: AppHandle, msg: String) {
-    let Ok(dir) = app.path().app_local_data_dir() else {
-        return;
-    };
-    let _ = append_diag(&dir, &msg);
+pub fn diag_line(msg: String) {
+    crate::diag::line(&msg);
 }
 
-fn append_diag(dir: &std::path::Path, msg: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    const MAX: u64 = 1024 * 1024;
-    std::fs::create_dir_all(dir)?;
-    let path = dir.join("diag.log");
-    if std::fs::metadata(&path).map(|m| m.len() > MAX).unwrap_or(false) {
-        let _ = std::fs::rename(&path, dir.join("diag.old.log"));
-    }
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
-    let line: String = msg.chars().take(4000).collect();
-    writeln!(
-        f,
-        "{} v{} {}",
-        chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
-        env!("CARGO_PKG_VERSION"),
-        line.replace(['\r', '\n'], " ")
-    )
+/// 每條連線的輸出管線計數（2.1.13 診斷用）：前端拿「後端送出了多少」去對「自己收到多少」，
+/// 兩邊對不上＝資料掉在 IPC 這一段；`pushed` 沒在動＝程式本身沒有輸出。
+#[tauri::command]
+pub fn out_stats(tabs_state: State<'_, Arc<TabManager>>) -> Vec<crate::output::OutStats> {
+    tabs_state.out_stats()
 }
 
 /// 目前使用的 ConPTY 主機（前端可印在終端第一行）。
@@ -616,6 +601,7 @@ pub fn session_create(
     // 這同時避開 tauri 的門檻——`InvokeResponseBody::Raw` 小於 1024 bytes 會被序列化成
     // JSON 數字陣列用 eval 送，合併後的大包才走 fetch 自訂協定拿到真正的二進位。
     let pump = OutputPump::start(on_event.clone());
+    pump.set_id(id);
 
     // 狀態燈要知道「最後一次有輸出是什麼時候」。這條路一個 chunk 走一次，
     // 所以用 AtomicU64 直接寫，不去搶分頁清單的鎖（見 tabs.rs 的註解）。
@@ -886,6 +872,7 @@ fn create_remote(
     emit_host(&app, format!("s{id}"));
 
     let pump = OutputPump::start(on_event);
+    pump.set_id(id);
     let last_output = Arc::new(std::sync::atomic::AtomicU64::new(tabs::now_ms()));
     let logger: Arc<std::sync::Mutex<Option<Arc<crate::logging::Logger>>>> =
         Arc::new(std::sync::Mutex::new(None));

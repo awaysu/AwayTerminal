@@ -588,6 +588,18 @@ impl TabManager {
         self.lock().tabs.get(&id).map(|t| t.logger.clone())
     }
 
+    /// 每條連線的輸出管線計數（診斷用，見 `commands::out_stats`）。
+    pub fn out_stats(&self) -> Vec<crate::output::OutStats> {
+        let inner = self.lock();
+        let mut v: Vec<_> = inner
+            .tabs
+            .iter()
+            .filter_map(|(id, t)| t.out.as_ref().map(|p| p.stats(*id)))
+            .collect();
+        v.sort_by_key(|s| s.id);
+        v
+    }
+
     /// 重連要沿用的東西（輸出管線、log 槽、最後回報的尺寸）。
     pub fn session_parts_of(&self, id: u32) -> Option<SessionParts> {
         let inner = self.lock();

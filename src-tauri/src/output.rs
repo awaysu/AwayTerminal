@@ -11,7 +11,7 @@
 //!
 //! 互動打字時每包很小、還是走 eval 那條路，但那時候的絕對量是幾個 byte，成本可忽略。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -26,6 +26,39 @@ pub struct OutputPump {
     /// 留一份 channel：pump 停掉之後（行程自己結束）巨集 `connect`／重連要能用同一條
     /// channel 再開一條 pump（[`ensure_running`](Self::ensure_running)）。
     channel: Channel<InvokeResponseBody>,
+    /// 以下都是診斷用的計數（2.1.13，見 [`OutStats`]）。
+    id: AtomicU32,
+    pushed: AtomicU64,
+    sent: AtomicU64,
+    chunks: AtomicU64,
+    dropped: AtomicU64,
+    send_errors: AtomicU64,
+}
+
+/// 一條連線的輸出管線計數（`out_stats` command 回給前端）。
+///
+/// 「畫面停在最後一行」時用來分辨資料停在哪一段：
+/// - `pushed` 沒在增加＝程式本身沒有輸出（不是我們的問題）。
+/// - `pushed` 在增加、`sent` 沒跟上＝pump 停了或卡在 `channel.send`（看 `stopped`／`buffered`）。
+/// - `sent` 比前端收到的多＝掉在 IPC（webview eval／fetch）這一段。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutStats {
+    pub id: u32,
+    /// 讀取執行緒交給 pump 的 bytes。
+    pub pushed: u64,
+    /// `channel.send` 成功送出的 bytes。
+    pub sent: u64,
+    /// 送出的包數（＝前端 channel 應該收到的二進位訊息數）。
+    pub chunks: u64,
+    /// pump 已停或排空中、被丟掉的 bytes。
+    pub dropped: u64,
+    /// `channel.send` 失敗的次數。
+    pub send_errors: u64,
+    /// 還在緩衝、沒送出的 bytes。
+    pub buffered: u64,
+    pub stopped: bool,
+    pub draining: bool,
 }
 
 #[derive(Default)]
@@ -42,9 +75,39 @@ impl OutputPump {
             cv: Condvar::new(),
             stopped: AtomicBool::new(false),
             channel,
+            id: AtomicU32::new(0),
+            pushed: AtomicU64::new(0),
+            sent: AtomicU64::new(0),
+            chunks: AtomicU64::new(0),
+            dropped: AtomicU64::new(0),
+            send_errors: AtomicU64::new(0),
         });
         Self::spawn_worker(&pump);
         pump
+    }
+
+    /// 這條管線屬於哪個 session（只給診斷訊息用）。
+    pub fn set_id(&self, id: u32) {
+        self.id.store(id, Ordering::Relaxed);
+    }
+
+    /// 目前的計數。`id` 由呼叫端給（分頁清單的 key），不靠 [`set_id`](Self::set_id)。
+    pub fn stats(&self, id: u32) -> OutStats {
+        let (buffered, draining) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            (st.buf.len() as u64, st.draining)
+        };
+        OutStats {
+            id,
+            pushed: self.pushed.load(Ordering::Relaxed),
+            sent: self.sent.load(Ordering::Relaxed),
+            chunks: self.chunks.load(Ordering::Relaxed),
+            dropped: self.dropped.load(Ordering::Relaxed),
+            send_errors: self.send_errors.load(Ordering::Relaxed),
+            buffered,
+            stopped: self.stopped.load(Ordering::SeqCst),
+            draining,
+        }
     }
 
     fn spawn_worker(pump: &std::sync::Arc<Self>) {
@@ -100,16 +163,23 @@ impl OutputPump {
 
     /// 讀取執行緒呼叫：只是把 bytes 接到緩衝後面。
     pub fn push(&self, bytes: &[u8]) {
-        if bytes.is_empty() || self.stopped.load(Ordering::SeqCst) {
+        if bytes.is_empty() {
+            return;
+        }
+        if self.stopped.load(Ordering::SeqCst) {
+            self.note_dropped(bytes.len(), "pump 已停");
             return;
         }
         {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if st.draining {
+                drop(st);
+                self.note_dropped(bytes.len(), "pump 排空中");
                 return;
             }
             st.buf.extend_from_slice(bytes);
         }
+        self.pushed.fetch_add(bytes.len() as u64, Ordering::Relaxed);
         self.cv.notify_one();
     }
 
@@ -156,11 +226,33 @@ impl OutputPump {
                 }
             };
 
-            if channel.send(InvokeResponseBody::Raw(chunk)).is_err() {
-                // webview 已關閉
+            let len = chunk.len() as u64;
+            if let Err(e) = channel.send(InvokeResponseBody::Raw(chunk)) {
+                // 通常是 webview 已關閉。但如果視窗還在，這一停之後這個分頁就再也不會有輸出
+                //（畫面停在最後一行）→ 一定要留紀錄。
+                self.send_errors.fetch_add(1, Ordering::Relaxed);
+                crate::diag::line(&format!(
+                    "[pump] session {} channel.send 失敗，輸出管線停止（已送 {} bytes／{} 包，這包 {len} bytes）：{e}",
+                    self.id.load(Ordering::Relaxed),
+                    self.sent.load(Ordering::Relaxed),
+                    self.chunks.load(Ordering::Relaxed),
+                ));
                 break;
             }
+            self.sent.fetch_add(len, Ordering::Relaxed);
+            self.chunks.fetch_add(1, Ordering::Relaxed);
         }
         self.stopped.store(true, Ordering::SeqCst);
+    }
+
+    /// 輸出被丟掉：累計，第一次記一行（之後只累計，免得洗版）。
+    fn note_dropped(&self, n: usize, why: &str) {
+        let before = self.dropped.fetch_add(n as u64, Ordering::Relaxed);
+        if before == 0 {
+            crate::diag::line(&format!(
+                "[pump] session {} 的輸出被丟掉（{why}；之後只累計不再逐筆記錄）：{n} bytes",
+                self.id.load(Ordering::Relaxed)
+            ));
+        }
     }
 }

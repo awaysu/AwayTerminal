@@ -10,6 +10,7 @@ pub mod com;
 pub mod compose;
 pub mod commands;
 pub mod custom;
+pub mod diag;
 pub mod favorites;
 pub mod fonts;
 pub mod fontstore;
@@ -107,6 +108,7 @@ pub fn run() {
             commands::report_renderer,
             commands::log_line,
             commands::diag_line,
+            commands::out_stats,
             commands::conpty_backend,
             commands::session_create,
             commands::session_write,
@@ -286,6 +288,10 @@ pub fn run() {
         ])
         .setup(move |app| {
             // 設定檔要在任何 command 跑起來之前備好（`host_ready` 的 T{json} 直接讀它）
+            // 診斷檔的目錄要最先備好：後面任何一步出事都要寫得進去
+            if let Ok(d) = app.path().app_local_data_dir() {
+                diag::init(d);
+            }
             let dir = app.path().app_config_dir()?;
             // 「這次是不是第一次啟動」要在**任何寫檔之前**問（autosave 很快就會把檔案寫出來，
             // 之後再問就永遠是 false）。匯入舊版設定的提示靠這個旗標。
