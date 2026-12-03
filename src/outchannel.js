@@ -53,7 +53,7 @@ export class OutputChannel {
     this._timer = 0;
     this._closed = false;
     /** 統計（診斷與測試用）。 */
-    this.stats = { delivered: 0, skipped: 0, late: 0, errors: 0, received: 0, recvBytes: 0, lastRecv: 0 };
+    this.stats = { delivered: 0, skipped: 0, late: 0, errors: 0, received: 0, recvBytes: 0, lastRecv: 0, converted: 0, convertedBytes: 0 };
     this.id = transformCallback((raw) => this._receive(raw));
     liveChannels.add(this);
   }
@@ -78,6 +78,8 @@ export class OutputChannel {
       skipped: s.skipped,
       late: s.late,
       errors: s.errors,
+      converted: s.converted,
+      convertedBytes: s.convertedBytes,
       idleMs: s.lastRecv ? Math.round(performance.now() - s.lastRecv) : -1,
     };
   }
@@ -90,7 +92,17 @@ export class OutputChannel {
       else this._endIndex = index;
       return;
     }
+    const norm = normalizeBinary(raw.message);
+    if (norm.from && !this._oddShapeSeen) {
+      this._oddShapeSeen = true;
+      this._say(`輸出不是 ArrayBuffer 而是 ${norm.from}，已轉回 bytes（同一 channel 之後不再逐筆記錄）`);
+    }
+    raw = { message: norm.message, index };
     const size = sizeOf(raw.message);
+    if (norm.from) {
+      this.stats.converted++;
+      this.stats.convertedBytes += size;
+    }
     if (size || raw.message instanceof ArrayBuffer) {
       this.stats.received++;
       this.stats.recvBytes += size;
@@ -200,6 +212,32 @@ export class OutputChannel {
   }
 }
 
+/**
+ * 畫面資料一律轉成 ArrayBuffer（2.1.14）。
+ *
+ * 2.1.13 的 diag.log：卡住之後**每一包都有到、編號也連續**，可是 >= 1024 bytes 的包到的時候
+ * 不是 ArrayBuffer，被 bridge.js 當成「不是畫面資料」默默丟掉——只剩小包（打字回顯）進得來，
+ * 畫面就停在最後一行。tauri `ipc-protocol.js` 的自訂協定 fetch 只要失敗一次，就整個 webview
+ * 永久改走 postMessage；那條路的 Raw 回應可能被序列化成 JSON 數字陣列（或別的型別）。
+ * 這裡把 TypedArray／DataView／數字陣列都轉回 ArrayBuffer；控制訊息（`{ kind: 'exit' }` 等物件）不動。
+ * @returns {{ message: any, from: string|null }}  from＝原本的型別（已經是 ArrayBuffer 時為 null）
+ */
+export function normalizeBinary(m) {
+  if (m instanceof ArrayBuffer) return { message: m, from: null };
+  if (m && ArrayBuffer.isView(m)) {
+    const u8 = new Uint8Array(m.buffer, m.byteOffset, m.byteLength);
+    return { message: u8.slice().buffer, from: m.constructor ? m.constructor.name : 'TypedArray' };
+  }
+  if (Array.isArray(m) && m.every((x) => typeof x === 'number')) {
+    return { message: Uint8Array.from(m).buffer, from: `JSON 數字陣列 (${m.length})` };
+  }
+  // 別的 realm 來的 ArrayBuffer（instanceof 不成立）
+  if (m && Object.prototype.toString.call(m) === '[object ArrayBuffer]') {
+    return { message: new Uint8Array(m).slice().buffer, from: 'ArrayBuffer(其他 realm)' };
+  }
+  return { message: m, from: null };
+}
+
 function sizeOf(m) {
   if (m && typeof m.byteLength === 'number') return m.byteLength;
   return 0;
@@ -232,6 +270,21 @@ export function teeChannelErrors(report) {
       /* 不影響原本的 console.error */
     }
     return orig.apply(this, args);
+  };
+  // tauri 的自訂協定 IPC 失敗一次就永久改走 postMessage，只留一行 console.warn——那一刻就是
+  // 大包開始變形的時間點（2.1.14），抄進診斷檔。
+  const origWarn = console.warn;
+  console.warn = function (...args) {
+    try {
+      const first = typeof args[0] === 'string' ? args[0] : '';
+      if (first.includes('IPC custom protocol failed')) {
+        const rest = args.slice(1).map((a) => (a && a.stack ? a.stack : typeof a === 'string' ? a : safeJson(a)));
+        report(`[ipc] ${first}：${rest.join(' ').slice(0, 600)}`);
+      }
+    } catch {
+      /* 不影響原本的 console.warn */
+    }
+    return origWarn.apply(this, args);
   };
 }
 

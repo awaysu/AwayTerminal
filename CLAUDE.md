@@ -1,7 +1,7 @@
 # CLAUDE.md — AwayTerminal（2.x）
 
 AwayTerminal（https://github.com/awaysu/AwayTerminal ，C# WPF + WebView2 + xterm.js，僅 Windows）的**跨平台重寫版**。
-目前狀態（2026-12-02）：**已發佈 2.1.13**（Windows 安裝版／免安裝版、macOS DMG（已公證，Apple 新協議 12-02 已接受）、Linux .deb／.rpm）。版本變更見 `CHANGELOG.md`，發佈流程見 `docs/RELEASE.md`。
+目前狀態（2026-12-03）：**已發佈 2.1.14**（Windows 安裝版／免安裝版、macOS DMG（已公證，Apple 新協議 12-02 已接受）、Linux .deb／.rpm）。版本變更見 `CHANGELOG.md`，發佈流程見 `docs/RELEASE.md`。
 
 ## 目標
 1. **所有原本的功能都要有**，而且**行為相容**——舊版使用上沒有問題（尤其二次輸入文字、注音組字、Claude Code 多行貼上等已調好的行為），新版不可退步。
@@ -99,6 +99,8 @@ AwayTerminal（https://github.com/awaysu/AwayTerminal ，C# WPF + WebView2 + xte
   - 密碼只從環境變數讀（例如 `AWAYSU_API_PASSWORD`），**絕不寫進 repo 或 commit**。
 - 對使用者一律用繁體中文。
 - **連線輸出不要直接用 tauri 內建 `Channel`**（2026-12-02，2.1.13）：它照編號依序交付，掉一包就整個分頁停住。改用 `src/outchannel.js` 的 `OutputChannel`（缺包等 2 秒就跳過）。**升級 `@tauri-apps/api` 時跑 `node scripts/test-outchannel.mjs`**；對照組不再停住＝上游修好了，可考慮拿掉。
+- **連線輸出到前端不一定是 `ArrayBuffer`**（2026-12-03，2.1.14）：tauri 的 IPC `fetch` 失敗一次就整個視窗永久改走 `postMessage`，之後 >= 1024 bytes 的包會變成 **JSON 數字陣列**。`OutputChannel` 會轉回來；任何新的「只認 ArrayBuffer」判斷都要記得這件事。`--verify` 最後一段「IPC 退回 postMessage」守著（`VITE_VERIFY_ONLY=ipc node scripts/dev-verify.mjs 1` 只跑這段）。
+- **不要用 `window.confirm`／`alert`**（2.1.14）：tauri dialog plugin 把它們換成 async 版，`confirm()` 回傳 Promise（永遠真值）；xterm 的 OSC 8 預設處理就是這樣變成不問就開連結，已改用 `linkHandler`。
 - **`src/writeguard.js` 動到 xterm 的私有欄位**（2.1.12）：攔住 xterm 解析例外、避免輸出佇列永久停住。**升級 xterm 時跑 `node scripts/test-writeguard.mjs`**。
 - 畫面卡住類問題先看 `%LOCALAPPDATA%\com.awaysu.awayterminal\diag.log`（2.1.12 起；2.1.13 加了每一關的計數與「重置」時的兩份快照判斷）。
 

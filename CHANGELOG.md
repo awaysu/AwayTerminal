@@ -5,6 +5,29 @@
 
 ---
 
+## 2.1.14（2026-12-03）
+
+- **第三次修分頁畫面停在最後下指令的那一行**（使用者回報，Windows 2.1.13；這次 `diag.log` 有紀錄，而且用 dev 版
+  重現了）：`[stall] … 掉在 IPC`，但 channel 的編號是連續的、`pending=0 skipped=0`——**每一包都有到，是到了之後被丟掉**。
+  tauri 的 IPC（`ipc-protocol.js`）平常走自訂協定的 `fetch`，**只要失敗一次，整個視窗就永久改走 `postMessage`**
+  （`customProtocolIpcFailed`）；那之後 1024 bytes 以上的輸出（後端叫前端 `invoke(…fetch)` 回來拿的那種）回來的
+  不是 `ArrayBuffer` 而是 **JSON 數字陣列**（`protocol.rs`：這個指令的回應不能走 channel，改用 `format_result` 序列化）。
+  `bridge.js` 只認 `ArrayBuffer`，其餘默默丟掉 → 小包（打字回顯）進得來、大包（程式重繪畫面）全部不見，
+  所有分頁同時開始、而且「重置」救不回來。現在 `OutputChannel` 把數字陣列／TypedArray 一律轉回 `ArrayBuffer`
+  再交付；`bridge.js` 收到不認得的訊息會記一行診斷，不再默默丟掉。
+  - 為什麼那一次 `fetch` 會失敗還不知道——現在 tauri 那行 `IPC custom protocol failed…` 的 `console.warn` 會抄進
+    `diag.log`（`[ipc] …`，含原因），第一次轉換也記一行（`[outchannel] … 輸出不是 ArrayBuffer 而是 …`）；
+    快照多一欄「轉換=N包/N bytes」。
+  - `--verify` 多一段「IPC 退回 postMessage」（排在最後）：故意讓 `fetch` 失敗一次再吐大輸出，確認前端收到的 bytes
+    和後端送出的一樣。`VITE_VERIFY_ONLY=ipc node scripts/dev-verify.mjs 1` 可以只跑這一段。
+    `scripts/test-outchannel.mjs` 也加了一項。
+- **終端機裡程式自己輸出的超連結（OSC 8）點了不會問就直接開**：xterm 內建的處理是 `if (confirm(…)) window.open()`，
+  而 tauri 的 dialog plugin 把 `window.confirm` 換成非同步版（回傳 Promise，永遠是真值；權限沒開所以對話框也不會出現，
+  `diag.log` 只留下 `plugin:dialog|confirm not allowed by ACL`）。現在 OSC 8 連結和一般網址走同一條路：
+  點一下跳「從瀏覽器開啟／複製網址」，滑鼠停在上面跳小框；只認 http／https。
+
+---
+
 ## 2.1.13（2026-12-02）
 
 - **再修一次分頁畫面停在最後下指令的那一行**（使用者回報，Windows 2.1.12；這次 `diag.log` 是空的——xterm 的輸出佇列

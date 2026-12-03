@@ -24,6 +24,7 @@ import { createGlPool } from './glpool.js';
 import { keepScrollOnClear } from './scrollkeep.js';
 import { guardWrites, kickWrites } from './writeguard.js';
 import { initDiagWatch, watchTerm, rescueSnapshot } from './diagwatch.js';
+import { liveChannels } from './outchannel.js';
 import { loadAdapter as loadImeAdapter, engineInfo } from './ime/detect.js';
 import { initTabBar, currentTabState, askYesNo, showInfo, showUrlMenu, toast } from './tabbar.js';
 import { T, fmt } from './strings.js';
@@ -878,9 +879,102 @@ async function verifySettingsLayout() {
   log(lines.join('\n'));
 }
 
+/**
+ * IPC 退回 postMessage 之後，大包輸出還進不進得來（2.1.14）。
+ *
+ * 2.1.13 的「畫面停在最後一行」：tauri `ipc-protocol.js` 的自訂協定 fetch 失敗一次，整個 webview
+ * 就永久改走 postMessage；那之後 >= 1024 bytes 的輸出（後端叫前端 invoke fetch 去拿的那種）
+ * 回來的不是 ArrayBuffer，被當成「不是畫面資料」丟掉。這裡**故意讓 fetch 失敗一次**重現那個狀態，
+ * 然後吐一段大輸出，看 (a) 大包到的時候是什麼型別、(b) 有沒有進到 xterm。
+ *
+ * ⚠️ 這一段會把這個視窗**永久**切到 postMessage → 一定要排在所有段落的最後。
+ */
+async function verifyIpcFallback() {
+  const term = window.AwayTerm;
+  const st = currentTabState();
+  const id = st.tabs[0] && st.tabs[0].id;
+  const lines = ['[verify] IPC 退回 postMessage'];
+  const chOf = () => [...liveChannels].find((c) => String(c.label) === String(id));
+  const ch = chOf();
+  if (id === undefined || !ch) {
+    log('[verify] IPC 退回：FAIL 找不到第一個分頁的 channel');
+    return;
+  }
+  const sentOf = async () => {
+    const all = (await invoke('out_stats')) || [];
+    const s = all.find((x) => String(x.id) === String(id));
+    return s ? s.sent : -1;
+  };
+  const burst = async (letter, mark) => {
+    const a = { ...ch.snapshot() };
+    const sentA = await sentOf();
+    await invoke('session_write_text', { id, text: `Write-Output ('${letter}'*6000); Write-Output ${mark}\r` });
+    await wait(3000);
+    const b = ch.snapshot();
+    const sentB = await sentOf();
+    const tail = term.tail(id, 80).join('');
+    return {
+      dSent: sentB - sentA,
+      dRecv: b.recvBytes - a.recvBytes,
+      dConv: b.converted - a.converted,
+      dConvBytes: b.convertedBytes - a.convertedBytes,
+      body: tail.includes(letter.repeat(200)),
+      mark: tail.includes(mark),
+    };
+  };
+  const show = (r) =>
+    `後端送 ${r.dSent} bytes、前端收 ${r.dRecv} bytes；非 ArrayBuffer 的包 ${r.dConv} 個／${r.dConvBytes} bytes；` +
+    `畫面有大段內容=${r.body} 有結尾標記=${r.mark}`;
+
+  // 1. 對照：正常的自訂協定 IPC
+  const base = await burst('A', 'AWAY_IPC_BASE');
+  lines.push(`[verify] 退回前：${show(base)}`);
+
+  // 2. 讓 IPC 的 fetch 失敗一次（＝tauri 會把 customProtocolIpcFailed 設成 true）
+  const realFetch = window.fetch;
+  let failed = 0;
+  window.fetch = function (input, ...rest) {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (!failed && /^ipc:|\/\/ipc\.localhost\//.test(url)) {
+      failed++;
+      return Promise.reject(new TypeError('verify: 模擬 IPC fetch 失敗'));
+    }
+    return realFetch.call(this, input, ...rest);
+  };
+  await invoke('out_stats'); // 這一次會失敗 → tauri 自己改走 postMessage 重送
+  window.fetch = realFetch;
+  lines.push(`[verify] 模擬 fetch 失敗 ${failed} 次（tauri 之後改走 postMessage）`);
+
+  // 3. 退回之後再吐一次大輸出
+  const after = await burst('B', 'AWAY_IPC_AFTER');
+  lines.push(`[verify] 退回後：${show(after)}`);
+  lines.push(
+    `[verify] 退回後大包變成非 ArrayBuffer（＝2.1.13 會丟掉的那種）：${after.dConv > 0}` +
+      `（2.1.13 會少掉 ${after.dConvBytes} bytes）`
+  );
+  const ok = failed === 1 && base.dConv === 0 && base.body && after.dRecv === after.dSent && after.body && after.mark;
+  lines.push(`[verify] IPC 退回後輸出完整：${ok ? 'PASS' : 'FAIL'}`);
+  log(lines.join('\n'));
+}
+
 async function awayVerify() {
   const term = window.AwayTerm;
   if (!term) return;
+  // `VITE_VERIFY_ONLY=ipc`：只跑「IPC 退回 postMessage」那一段（重現 2.1.13 卡畫面用，幾十秒就跑完）
+  if (import.meta.env.VITE_VERIFY_ONLY === 'ipc') {
+    for (let i = 0; i < 20; i++) {
+      await wait(500);
+      const ids = term.ids();
+      if (ids.length && ids.every((id) => term.tail(id, 1).length > 0)) break;
+    }
+    try {
+      await verifyIpcFallback();
+    } catch (e) {
+      log(`[verify] FAIL 「IPC 退回」丟出例外：${e && e.stack ? e.stack : e}`);
+    }
+    log('[verify] 收尾：整段沒人接住的例外（只跑 IPC 退回，不計）');
+    return;
+  }
   // 整段驗證期間的「沒人接住的例外」計數（TASK-028）。
   //
   // `index.html` 的 inline script 本來就會把 `window.onerror` 送到 stdout，但那是一行一行
@@ -961,6 +1055,8 @@ async function awayVerify() {
     ['代理團隊恢復', verifyAgentRestore],
     ['AI 聊天室', verifyChatRoom],
     ['Telegram 遠端', () => verifyTelegram(first ? first.id : null)],
+    // ⚠️ 一定要最後：它會把這個視窗永久切到 postMessage IPC
+    ['IPC 退回 postMessage', verifyIpcFallback],
   ];
   const broken = [];
   for (const [name, fn] of sections) {

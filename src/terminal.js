@@ -88,7 +88,17 @@
 
     var term = new Terminal({
       fontFamily: cfg.fontFamily, fontSize: cfg.fontSize, cursorBlink: true,
-      allowProposedApi: true, scrollback: 50000, theme: themeOf()
+      allowProposedApi: true, scrollback: 50000, theme: themeOf(),
+      // OSC 8 超連結（程式自己輸出的可點連結，例 Claude Code 的檔案／網址）：xterm 內建的處理是
+      // `if (confirm(...)) window.open()`——tauri 的 dialog plugin 把 `window.confirm` 換成 async 版
+      // （回傳 Promise＝永遠是真值，而且沒開 ACL 所以對話框也不會出現）→ 等於不問就 window.open（2.1.14）。
+      // 改成和一般網址同一條路：點一下走 U 協定（跳「從瀏覽器開啟／複製網址」），懸停跳小框。
+      linkHandler: {
+        activate: function (ev, uri) { ws.postMessage("U" + uri); },
+        hover: function (ev, uri) { if (window.AwayUrlHover) window.AwayUrlHover(uri, ev); },
+        leave: function (ev, uri) { if (window.AwayUrlLeave) window.AwayUrlLeave(uri, ev); },
+        allowNonHttpProtocols: false
+      }
       // 注意：勿加 windowsPty conpty 模式——在此機器的 ConPTY 上反而造成輸入列殘字（v0.9.15 教訓）
     });
     var fit = new FitAddon.FitAddon();

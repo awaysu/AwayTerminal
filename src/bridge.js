@@ -394,6 +394,18 @@ export async function createSession(opts = {}) {
         // pane 已經不在（關掉了）→ 扣住的輸出不會再有人要（BUG-AUDIT C11）
         pendingOut.delete(m.id);
       }
+      return;
+    }
+    // 不認得的訊息不可以再默默丟掉（2.1.13 的大包就是這樣不見的）：記一次診斷
+    if (!holder.oddLogged) {
+      holder.oddLogged = true;
+      let shape;
+      try {
+        shape = `${Object.prototype.toString.call(m)} ${JSON.stringify(m).slice(0, 200)}`;
+      } catch {
+        shape = Object.prototype.toString.call(m);
+      }
+      diag(`[bridge] session ${holder.id} 收到不認得的訊息（丟掉；之後不再逐筆記錄）：${shape}`);
     }
   };
 

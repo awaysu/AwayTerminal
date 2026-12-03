@@ -152,7 +152,7 @@ export function format(s) {
     ? `pushed=${b.pushed} sent=${b.sent}/${b.chunks}包 buffered=${b.buffered} dropped=${b.dropped} sendErr=${b.sendErrors} stopped=${b.stopped} draining=${b.draining}`
     : '（查不到）';
   const chan = c
-    ? `recv=${c.recvBytes}/${c.received}包 next=${c.next} pending=${c.pending} skipped=${c.skipped} late=${c.late} errors=${c.errors} 距上次收到=${c.idleMs}ms`
+    ? `recv=${c.recvBytes}/${c.received}包 next=${c.next} pending=${c.pending} skipped=${c.skipped} late=${c.late} errors=${c.errors} 轉換=${c.converted}包/${c.convertedBytes}bytes 距上次收到=${c.idleMs}ms`
     : '（已關閉或還沒建立）';
   return (
     `後端 ${rust}｜channel ${chan}｜` +

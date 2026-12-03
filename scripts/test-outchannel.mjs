@@ -164,6 +164,30 @@ const mk = (logs, got, extra = {}) => {
   ch.cleanupCallback();
 }
 
+// 9. 大包變形（2.1.14；2.1.13 的 diag.log：IPC 退回 postMessage 後 >= 1024 bytes 的包不是 ArrayBuffer，
+//    被 bridge.js 丟掉）：數字陣列／Uint8Array／DataView 都要轉回 ArrayBuffer，計數也要算進去
+{
+  const logs = [];
+  const got = [];
+  const ch = mk(logs, got);
+  const big = Array.from({ length: 2000 }, (_, i) => i & 0xff);
+  send(ch, { message: new Uint8Array([65, 66]).buffer, index: 0 });
+  send(ch, { message: big, index: 1 });
+  send(ch, { message: new Uint8Array(big).subarray(10, 1510), index: 2 });
+  send(ch, { message: new DataView(new Uint8Array([1, 2, 3]).buffer), index: 3 });
+  send(ch, { message: { kind: 'exit', id: 1, exitCode: 0 }, index: 4 });
+  const allBuf = got.slice(0, 4).every((m) => m instanceof ArrayBuffer);
+  const sizes = got.slice(0, 4).map((m) => m.byteLength).join(',');
+  const firstOk = new Uint8Array(got[1])[1999] === (1999 & 0xff) && new Uint8Array(got[2])[0] === 10;
+  check(
+    '非 ArrayBuffer 的畫面資料轉回 ArrayBuffer、計數算進去、控制訊息不動',
+    allBuf && sizes === '2,2000,1500,3' && firstOk && got[4].kind === 'exit' &&
+      ch.stats.received === 4 && ch.stats.recvBytes === 3505 && logs.length === 1,
+    `sizes=${sizes} received=${ch.stats.received} recvBytes=${ch.stats.recvBytes} logs=${logs.length}`
+  );
+  ch.cleanupCallback();
+}
+
 const bad = results.filter((r) => !r).length;
 console.log(`\ntest-outchannel: ${results.length - bad}/${results.length} PASS`);
 process.exit(bad ? 1 : 0);
