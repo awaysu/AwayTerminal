@@ -52,9 +52,9 @@ export default {
   'tb.copyall': '複製全部',
   'tb.clear': '畫面',
   'tb.page': '翻頁',
-  'tip.copy': '複製選取的文字',
+  'copy.selection': '複製選取',
+  'tip.copy': '複製選取的文字或全部文字',
   'tip.paste': '把剪貼簿內容以純文字貼進終端機',
-  'tip.copyall': '複製全部緩衝文字',
   'tip.clear': '清除或重置畫面',
   'tip.page': '捲動畫面（上/下一頁、最上/最下面）',
 

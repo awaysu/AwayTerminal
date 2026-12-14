@@ -54,9 +54,9 @@ export default {
   'tb.copyall': 'Alles kopieren',
   'tb.clear': 'Bildschirm',
   'tb.page': 'Blättern',
-  'tip.copy': 'Auswahl kopieren',
+  'copy.selection': 'Auswahl kopieren',
+  'tip.copy': 'Auswahl oder gesamten Text kopieren',
   'tip.paste': 'Zwischenablage als reinen Text einfügen',
-  'tip.copyall': 'Gesamten Puffertext kopieren',
   'tip.clear': 'Bildschirm löschen oder zurücksetzen',
   'tip.page': 'Ansicht blättern (Seite auf/ab, Anfang/Ende)',
 

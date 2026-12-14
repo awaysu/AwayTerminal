@@ -54,9 +54,9 @@ export default {
   'tb.copyall': 'Tout copier',
   'tb.clear': 'Écran',
   'tb.page': 'Défiler',
-  'tip.copy': 'Copier la sélection',
+  'copy.selection': 'Copier la sélection',
+  'tip.copy': 'Copier la sélection ou tout le texte',
   'tip.paste': 'Coller le presse-papiers en texte brut',
-  'tip.copyall': 'Copier tout le texte du tampon',
   'tip.clear': 'Effacer ou réinitialiser l’écran',
   'tip.page': 'Faire défiler l’affichage (page précédente/suivante, début/fin)',
 

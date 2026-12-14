@@ -421,6 +421,7 @@ async function verifyToolbarButtons() {
     ['btn-settings', 'setdlg', '設定'],
     ['btn-about', 'aboutdlg', '關於'],
     ['btn-clear', 'screen-menu', '畫面 ▾'],
+    ['btn-copy', 'copy-menu', '複製 ▾'],
   ];
   let bad = 0;
   for (const [btnId, targetId, name] of cases) {
@@ -460,11 +461,11 @@ async function verifyToolbarButtons() {
   //（有換行就等於替使用者按 Enter）。那條路已經由 `verifyToolbar` 用固定字串的
   // `toolbar_paste` 驗過了。
   const plain = [
-    ['btn-copy', '複製'],
-    ['btn-copyall', '複製全部'],
+    ['#copy-menu [data-copy="sel"]', '複製選取'],
+    ['#copy-menu [data-copy="all"]', '複製全部'],
   ];
-  for (const [btnId, name] of plain) {
-    const btn = document.getElementById(btnId);
+  for (const [sel, name] of plain) {
+    const btn = document.querySelector(sel);
     let err = null;
     const onErr = (e) => {
       err = e.error || e.message || e.reason;
@@ -475,7 +476,7 @@ async function verifyToolbarButtons() {
     await wait(300);
     window.removeEventListener('error', onErr);
     window.removeEventListener('unhandledrejection', onErr);
-    lines.push(`[verify] ${name}（#${btnId}）：${btn && !err ? 'PASS' : 'FAIL'}${err ? `　例外：${err}` : ''}`);
+    lines.push(`[verify] ${name}（${sel}）：${btn && !err ? 'PASS' : 'FAIL'}${err ? `　例外：${err}` : ''}`);
     if (!btn || err) bad++;
   }
 
@@ -504,17 +505,17 @@ async function verifyToolbarButtons() {
     if (!toggled || !back) bad++;
   }
 
-  // 順序也要對（舊版 MainWindow.xaml 的排法）。TASK-029 之前「輸入文字」跑到「翻頁」右邊，
+  // 順序也要對（2.1.15 起是使用者指定的排法）。TASK-029 之前「輸入文字」跑到「翻頁」右邊，
   // 自動檢查沒有人看順序，是 PM 用 CDP 讀出來才發現的 → 現在寫成斷言。
   const WANT = [
     'btn-new', 'btn-remote', 'btn-favs', 'btn-github',
-    'btn-compose', 'btn-image', 'btn-copy', 'btn-paste', 'btn-copyall', 'btn-clear', 'btn-page',
+    'btn-paste', 'btn-copy', 'btn-compose', 'btn-image', 'btn-clear', 'btn-page',
     'btn-settings',
     'btn-about',
   ];
   const got = [...document.querySelectorAll('#toolbar .tool-btn')].map((b) => b.id);
   const sameOrder = got.length === WANT.length && got.every((id, i) => id === WANT[i]);
-  lines.push(`[verify] 按鈕順序照舊版 xaml：${sameOrder ? 'PASS' : `FAIL ${got.join(' ')}`}`);
+  lines.push(`[verify] 按鈕順序：${sameOrder ? 'PASS' : `FAIL ${got.join(' ')}`}`);
   if (!sameOrder) bad++;
 
   lines.push(`[verify] 工具列按鈕總計：失敗 ${bad} 項`);
@@ -644,6 +645,7 @@ async function verifyDialogs() {
     ['remote-menu', '遠端 ▾', () => clickSel('#btn-remote')],
     ['favs-menu', '我的最愛 ▾', () => clickSel('#btn-favs')],
     ['page-menu', '翻頁 ▾', () => clickSel('#btn-page')],
+    ['copy-menu', '複製 ▾', () => clickSel('#btn-copy')],
     [
       'term-menu',
       '終端機右鍵選單',
@@ -2027,7 +2029,7 @@ async function verifyLanguage() {
     const enLabel = btn ? btn.textContent : '';
     const errEn = await invoke('sandbox_clear', { id: 999999 }).catch((e) => String(e));
 
-    lines.push(`[verify] 工具列文字 ${JSON.stringify(zhLabel)} → ${JSON.stringify(enLabel)}：${zhLabel !== enLabel && enLabel === 'Copy'}`);
+    lines.push(`[verify] 工具列文字 ${JSON.stringify(zhLabel)} → ${JSON.stringify(enLabel)}：${zhLabel !== enLabel && enLabel === 'Copy ▾'}`);
     // 搜尋列的字是 Rust 端的 `T{json}` 設的 → 變成英文就證明那條路真的有到 terminal.js
     await wait(500);
     const ph = document.getElementById('search-input');

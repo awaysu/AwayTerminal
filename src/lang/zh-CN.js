@@ -54,9 +54,9 @@ export default {
   'tb.copyall': '复制全部',
   'tb.clear': '屏幕',
   'tb.page': '翻页',
-  'tip.copy': '复制选中的文本',
+  'copy.selection': '复制选中',
+  'tip.copy': '复制选中的文本或全部文本',
   'tip.paste': '把剪贴板内容以纯文本粘贴到终端',
-  'tip.copyall': '复制全部缓冲区文本',
   'tip.clear': '清屏或重置屏幕',
   'tip.page': '滚动画面（上/下一页、最上/最下）',
 

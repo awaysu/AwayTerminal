@@ -52,9 +52,9 @@ export default {
   'tb.copyall': 'Copy All',
   'tb.clear': 'Screen',
   'tb.page': 'Scroll',
-  'tip.copy': 'Copy selection',
+  'copy.selection': 'Copy selection',
+  'tip.copy': 'Copy the selection or all text',
   'tip.paste': 'Paste clipboard as plain text',
-  'tip.copyall': 'Copy all buffer text',
   'tip.clear': 'Clear or reset the screen',
   'tip.page': 'Scroll the view (page up/down, top/bottom)',
 

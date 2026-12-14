@@ -54,9 +54,9 @@ export default {
   'tb.copyall': '전체 복사',
   'tb.clear': '화면',
   'tb.page': '스크롤',
-  'tip.copy': '선택한 텍스트 복사',
+  'copy.selection': '선택 영역 복사',
+  'tip.copy': '선택한 텍스트 또는 전체 텍스트 복사',
   'tip.paste': '클립보드 내용을 일반 텍스트로 터미널에 붙여넣기',
-  'tip.copyall': '버퍼 전체 텍스트 복사',
   'tip.clear': '화면 지우기/초기화',
   'tip.page': '화면 스크롤 (이전／다음 페이지, 맨 위／맨 아래)',
 

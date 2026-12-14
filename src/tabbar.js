@@ -389,7 +389,7 @@ function render() {
 
   // 沒有分頁時，需要作用中分頁的按鈕一律停用
   const none = state.tabs.length === 0;
-  for (const b of [el.btnCopy, el.btnPaste, el.btnCopyAll, el.btnClear, el.btnPage]) {
+  for (const b of [el.btnCopy, el.btnPaste, el.btnClear, el.btnPage]) {
     b.disabled = none;
   }
 
@@ -1028,7 +1028,7 @@ function installStripEvents() {
 
 function hideMenus() {
   hideUrlHover();
-  for (const m of [el.tabMenu, el.newMenu, el.remoteMenu, el.remoteItemMenu, el.pageMenu, el.screenMenu, el.termMenu, el.urlMenu, el.favsMenu, el.githubMenu]) {
+  for (const m of [el.tabMenu, el.newMenu, el.remoteMenu, el.remoteItemMenu, el.pageMenu, el.copyMenu, el.screenMenu, el.termMenu, el.urlMenu, el.favsMenu, el.githubMenu]) {
     if (!m) continue;
     m.hidden = true;
     closeSubmenus(m);
@@ -1336,7 +1336,7 @@ export function noSelectionToast(id) {
 
 function installMenus() {
   // 有子選單的選單（目前只有分頁右鍵）：滑過父項才展開，並且當場量位置
-  for (const m of [el.tabMenu, el.newMenu, el.remoteMenu, el.remoteItemMenu, el.pageMenu, el.screenMenu, el.termMenu, el.urlMenu, el.favsMenu, el.githubMenu]) {
+  for (const m of [el.tabMenu, el.newMenu, el.remoteMenu, el.remoteItemMenu, el.pageMenu, el.copyMenu, el.screenMenu, el.termMenu, el.urlMenu, el.favsMenu, el.githubMenu]) {
     installSubmenus(m);
   }
   el.tabMenu.addEventListener('click', (e) => {
@@ -1847,14 +1847,19 @@ export async function writeClipboard(text) {
 }
 
 function installToolbar() {
-  el.btnCopy.addEventListener('click', () => {
-    const id = activeId();
-    if (id !== null) invoke('toolbar_copy', { id });
-    focusTerminal();
+  // 「複製 ▾」：複製選取／複製全部（2.1.15 起合成一顆）
+  el.btnCopy.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const show = el.copyMenu.hidden;
+    hideMenus();
+    if (show && activeId() !== null) showMenuUnder(el.copyMenu, el.btnCopy);
   });
-  el.btnCopyAll.addEventListener('click', () => {
+  el.copyMenu.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-copy]');
+    if (!item) return;
+    hideMenus();
     const id = activeId();
-    if (id !== null) invoke('toolbar_copy_all', { id });
+    if (id !== null) invoke(item.dataset.copy === 'all' ? 'toolbar_copy_all' : 'toolbar_copy', { id });
     focusTerminal();
   });
   el.btnPaste.addEventListener('click', () => {
@@ -1941,12 +1946,12 @@ function installPanelResize() {
  */
 function applyTexts() {
     setToolLabel(el.btnNew, T['tb.new'] + ' ▾');
-    setToolLabel(el.btnCopy, T['tb.copy']);
+    setToolLabel(el.btnCopy, T['tb.copy'] + ' ▾');
     el.btnCopy.title = T['tip.copy'];
     setToolLabel(el.btnPaste, T['tb.paste']);
     el.btnPaste.title = T['tip.paste'];
-    setToolLabel(el.btnCopyAll, T['tb.copyall']);
-    el.btnCopyAll.title = T['tip.copyall'];
+    setText(el.copyMenu, '[data-copy="sel"]', T['copy.selection']);
+    setText(el.copyMenu, '[data-copy="all"]', T['tb.copyall']);
     setToolLabel(el.btnClear, T['tb.clear'] + ' ▾');
     setText(el.screenMenu, '[data-screen="clear"]', T['screen.clear']);
     setText(el.screenMenu, '[data-screen="reset"]', T['screen.reset']);
@@ -2041,7 +2046,6 @@ export async function initTabBar() {
   el.btnImage = $('btn-image');
   el.btnCopy = $('btn-copy');
   el.btnPaste = $('btn-paste');
-  el.btnCopyAll = $('btn-copyall');
   el.btnClear = $('btn-clear');
   el.btnPage = $('btn-page');
   el.btnView = $('btn-view');
@@ -2056,6 +2060,7 @@ export async function initTabBar() {
   el.remoteItemMenu = $('remote-item-menu');
   el.urlHover = $('url-hover');
   el.pageMenu = $('page-menu');
+  el.copyMenu = $('copy-menu');
   el.screenMenu = $('screen-menu');
   el.termMenu = $('term-menu');
   el.urlMenu = $('url-menu');

@@ -54,9 +54,9 @@ export default {
   'tb.copyall': 'Copiar todo',
   'tb.clear': 'Pantalla',
   'tb.page': 'Desplazar',
-  'tip.copy': 'Copiar la selección',
+  'copy.selection': 'Copiar selección',
+  'tip.copy': 'Copiar la selección o todo el texto',
   'tip.paste': 'Pegar el portapapeles como texto sin formato',
-  'tip.copyall': 'Copiar todo el texto del búfer',
   'tip.clear': 'Limpiar o restablecer la pantalla',
   'tip.page': 'Desplazar la vista (página arriba/abajo, principio/final)',
 

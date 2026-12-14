@@ -73,16 +73,17 @@
            同我的最愛：按了是下拉選單（最常用的 repo → 設定…） -->
       <button id="btn-github" type="button" class="tool-btn"><img class="tool-ico" src="icon/git.png" alt="" draggable="false" /><span class="tool-label">GitHub ▾</span></button>
       <span class="tool-sep"></span>
+      <!-- 這一段的順序是 2.1.15 使用者指定的；「複製全部」收進「複製 ▾」下拉 -->
+      <button id="btn-paste" type="button" class="tool-btn"><img class="tool-ico" src="icon/paste.png" alt="" draggable="false" /><span class="tool-label">純文字貼上</span></button>
+      <button id="btn-copy" type="button" class="tool-btn"><img class="tool-ico" src="icon/copy.png" alt="" draggable="false" /><span class="tool-label">複製 ▾</span></button>
+      <span class="tool-sep"></span>
       <button id="btn-compose" type="button" class="tool-btn"><img class="tool-ico" src="icon/compose.png" alt="" draggable="false" /><span class="tool-label">輸入文字</span></button>
       <button id="btn-image" type="button" class="tool-btn"><img class="tool-ico" src="icon/file.png" alt="" draggable="false" /><span class="tool-label">輸入檔案</span></button>
-      <button id="btn-copy" type="button" class="tool-btn"><img class="tool-ico" src="icon/copy.png" alt="" draggable="false" /><span class="tool-label">複製</span></button>
-      <button id="btn-paste" type="button" class="tool-btn"><img class="tool-ico" src="icon/paste.png" alt="" draggable="false" /><span class="tool-label">純文字貼上</span></button>
-      <button id="btn-copyall" type="button" class="tool-btn"><img class="tool-ico" src="icon/copy-all.png" alt="" draggable="false" /><span class="tool-label">複製全部</span></button>
+      <span class="tool-sep"></span>
       <button id="btn-clear" type="button" class="tool-btn"><img class="tool-ico" src="icon/clear.png" alt="" draggable="false" /><span class="tool-label">畫面 ▾</span></button>
       <button id="btn-page" type="button" class="tool-btn"><img class="tool-ico" src="icon/page-scroll.png" alt="" draggable="false" /><span class="tool-label">翻頁 ▾</span></button>
       <span class="tool-sep"></span>
       <button id="btn-settings" type="button" class="tool-btn"><img class="tool-ico" src="icon/settings.png" alt="" draggable="false" /><span class="tool-label">設定</span></button>
-      <span class="tool-sep"></span>
       <button id="btn-about" type="button" class="tool-btn"><img class="tool-ico" src="icon/about.png" alt="" draggable="false" /><span class="tool-label">關於</span></button>
       <span class="tool-spacer"></span>
       <!-- AI CLI 額度（Claude／Codex；2.0.11，見 src/quota.js）。沒有資料時整塊隱藏 -->
@@ -264,6 +265,12 @@
     <!-- 視窗分割（2.1.11，使用者要求）：三態按鈕從工具列搬到「畫面 ▾」最下面；文字＝點了會變成的樣子 -->
     <div class="menu-sep"></div>
     <div class="menu-item with-icon" id="btn-view"><img class="menu-ico" src="icon/arrange.png" alt="" draggable="false" /><span class="menu-label tool-label">視窗分割</span></div>
+  </div>
+
+  <!-- 複製下拉（2.1.15，使用者要求）：原本工具列上的「複製」「複製全部」兩顆 -->
+  <div id="copy-menu" class="popup-menu" hidden>
+    <div class="menu-item with-icon" data-copy="sel"><img class="menu-ico" src="icon/copy.png" alt="" draggable="false" /><span class="menu-label">複製選取</span></div>
+    <div class="menu-item with-icon" data-copy="all"><img class="menu-ico" src="icon/copy-all.png" alt="" draggable="false" /><span class="menu-label">複製全部</span></div>
   </div>
 
   <!-- 翻頁下拉（舊版 Page_Click 的 ContextMenu） -->
