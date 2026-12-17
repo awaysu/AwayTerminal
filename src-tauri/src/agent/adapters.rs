@@ -352,6 +352,7 @@ mod tests {
 
     /// 自訂連線 → 是哪一家 AI CLI：圖示優先，其次看執行檔名；WSL／ADB 這類不是。
     #[test]
+    // 路徑用斜線：Windows 兩種都認，mac／Linux 的 `Path` 只認斜線（反斜線會讓整串變成一個檔名）
     fn recognises_which_cli_a_connection_is() {
         let mut c = conn("C:\\x\\whatever.exe", "", false);
         c.icon = "codex".to_string();
@@ -359,10 +360,10 @@ mod tests {
         assert_eq!(backend_of(&conn("C:\\npm\\opencode.cmd", "", true)), Some(Backend::OpenCode));
         assert_eq!(backend_of(&conn("C:\\bin\\claude.exe", "", false)), Some(Backend::ClaudeCode));
         assert_eq!(backend_of(&conn("/usr/bin/gemini", "", false)), None, "GeminiCLI 不是團隊的 Backend");
-        assert_eq!(backend_of(&conn(r"C:\Users\x\AppData\Local\agy\bin\agy.exe", "", false)), Some(Backend::Antigravity));
-        assert_eq!(backend_of(&conn(r"C:\tools\strategy.exe", "", false)), None, "agy 要整個檔名相等");
-        assert_eq!(backend_of(&conn(r"C:\Users\x\.grok\bin\grok.exe", "", false)), Some(Backend::Grok));
-        assert_eq!(backend_of(&conn(r"C:\tools\grokker.exe", "", false)), None, "grok 要整個檔名相等");
+        assert_eq!(backend_of(&conn("C:/Users/x/AppData/Local/agy/bin/agy.exe", "", false)), Some(Backend::Antigravity));
+        assert_eq!(backend_of(&conn("C:/tools/strategy.exe", "", false)), None, "agy 要整個檔名相等");
+        assert_eq!(backend_of(&conn("C:/Users/x/.grok/bin/grok.exe", "", false)), Some(Backend::Grok));
+        assert_eq!(backend_of(&conn("C:/tools/grokker.exe", "", false)), None, "grok 要整個檔名相等");
         assert_eq!(backend_of(&conn("C:\\Windows\\System32\\wsl.exe", "", false)), None);
         assert_eq!(backend_of(&conn("C:\\adb\\adb.exe", "shell", false)), None);
     }
