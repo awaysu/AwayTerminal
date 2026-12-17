@@ -99,6 +99,14 @@ pub struct AppSettings {
     /// 第一次啟動問過「預設工作目錄放桌面\workspace 可以嗎」了（2.1.5）。問過就不再問，
     /// 不管使用者答了什麼。
     pub work_dir_asked: bool,
+    /// AwayVirtualPC 執行檔（2.1.16；見 `vpc.rs`）。空＝自動尋找（PATH、常見安裝位置）。
+    pub vpc_path: String,
+    /// 已經裝好的 AwayTerminal 預設範本 VM（`vpc::TEMPLATES` 的 key：`win11`、`win10`、
+    /// `ubuntu`、`android`）。裝到一半的不算；AwayVirtualPC 裡被刪掉的，用的時候會再核對。
+    pub vpc_ready: Vec<String>,
+    /// 正在安裝的範本（同上的 key）。AwayTerminal 在安裝途中被關掉的話，下次開啟接著監看
+    ///（`vpc::resume_installs`）；VM 自己會繼續裝。
+    pub vpc_installing: Vec<String>,
 
     // ---- SSH（舊版 KeepAliveMins / AutoReconnect）----
     /// 保持連線的間隔（分鐘），0＝關閉。舊版預設 10。
@@ -249,6 +257,12 @@ pub struct CustomConn {
     /// **預設關**（2026-10-02 使用者改的，原本預設開）：設定檔裡沒有這個欄位的連線
     ///（例如從舊版匯入的）一律當成沒開沙盒。
     pub sandbox: bool,
+    /// **不再使用**：2.1.16 開發中原本是連線的「在 AwayVirtualPC 執行」，後來改成每個分頁各自勾
+    /// （`session_create` 的 `vm`，使用者 2026-12-17）。留著只為了讀得懂開發版寫過的 settings.json。
+    pub vm: bool,
+    /// **不再使用**（2.1.16 開發中改成每個分頁各自勾，見 `session_create` 的 `vm`）；
+    /// 留著只為了讀得懂開發版寫過的 settings.json。
+    pub vm_stop_after: bool,
 }
 
 impl Default for CustomConn {
@@ -264,6 +278,8 @@ impl Default for CustomConn {
             hidden: false,
             via_powershell: false,
             sandbox: false,
+            vm: false,
+            vm_stop_after: false,
         }
     }
 }
@@ -311,6 +327,9 @@ impl Default for AppSettings {
             last_dir: String::new(),
             agent_work_dir: String::new(),
             work_dir_asked: false,
+            vpc_path: String::new(),
+            vpc_ready: Vec::new(),
+            vpc_installing: Vec::new(),
             keep_alive_mins: 10,
             auto_reconnect: false,
             ssh_weak_accepted: Vec::new(),

@@ -309,8 +309,8 @@ pub fn parse_grok(text: &str) -> Vec<ModelInfo> {
 ///
 /// ```text
 /// Fetching available models...
-/// gemini-3.8-flash-high	Gemini 3.8 Flash (High)
-/// claude-sonnet-4-6	Claude Sonnet 4.6 (Thinking)
+/// gemini-3.8-flash-high    Gemini 3.8 Flash (High)
+/// claude-sonnet-4-6    Claude Sonnet 4.6 (Thinking)
 /// ```
 ///
 /// 一行一個 `id<TAB>顯示名`；沒有 TAB 的行（說明文字、錯誤）跳過，重複的只留一個。

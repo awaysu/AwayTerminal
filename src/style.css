@@ -648,6 +648,7 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 #exitdlg-body { margin-bottom: 6px; }
 /* 有連線中的分頁（SSH／Telnet／連接埠）時的紅字提醒 */
 #exitdlg-warn { color: #EF9A9A; margin-bottom: 4px; }
+#exitdlg-vm { color: #FFCC80; margin-bottom: 4px; }
 /* 「包含上次訊息」「更新 CLAUDE.md」是「恢復目前分頁」的子選項：縮排，沒勾恢復時停用 */
 #exitdlg .ex-sub { margin-left: 22px; }
 #exitdlg .modal-buttons button { min-width: 84px; }
@@ -1240,3 +1241,13 @@ body.col-resizing { cursor: col-resize; user-select: none; }
   padding: 3px 10px; cursor: pointer; font: inherit; white-space: nowrap;
 }
 #url-hover button:hover { background: #45472e; color: #fff; }
+
+/* 設定 → AwayVirtualPC（2.1.16）：一台範本一列：名稱｜狀態＋進度條｜按鈕 */
+.vpc-list { display: grid; grid-template-columns: max-content 1fr max-content; gap: 6px 10px; align-items: center; margin: 8px 0; }
+.vpc-list .vpc-name { font-weight: 600; }
+.vpc-list .vpc-state { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.vpc-list .vpc-state .sd-hint { overflow: hidden; text-overflow: ellipsis; }
+.vpc-list progress { width: 100%; height: 8px; }
+.vpc-list .vpc-btns { display: flex; gap: 6px; }
+.vpc-exe { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 360px; }
+.vpc-running { max-height: 132px; overflow-y: auto; }

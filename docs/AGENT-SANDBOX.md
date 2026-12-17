@@ -28,7 +28,7 @@
 |---|---|---|---|
 | 1 工作區隔離 | agent 改到的檔案都在自己的 worktree 裡；編譯產物與暫存檔不污染主工作區 | 寫到 repo 以外的路徑 | ✅ 已實作 |
 | 2 行程與指令護欄 | 分頁關掉就把 agent 開的整棵行程樹收乾淨；常見的危險 Bash 指令被拒絕 | 繞過 hook 的寫法、非 Bash 工具、GUI 操作 | ✅ 已實作 |
-| 3 桌面隔離 | 桌面、視窗、焦點、其他行程 | （需要 VM，代價見下） | ⬜ 只有這份文件 |
+| 3 桌面隔離 | 桌面、視窗、焦點、其他行程：agent 執行與測試的程式跑在 VM 裡 | agent 本身仍在本機（改檔案、編譯在本機） | ✅ 2.1.16「在 AwayVirtualPC 執行」（僅 Windows、Claude Code／Codex） |
 
 ---
 
@@ -160,9 +160,84 @@ mac／Linux：`#[cfg]` 已分開，之後用 process group（`setsid` + 關閉�
 
 ---
 
-## 第 3 層：桌面隔離（只有文件）
+## 第 3 層：桌面隔離：在 AwayVirtualPC 執行（2.1.16）
 
-唯一真正保護桌面（焦點、視窗、其他行程）的做法。三個選項：
+使用者 2026-12-17 定案：**agent 照樣在本機寫程式，執行、安裝、測試程式交給 VM**。VM 由另外下載的
+[AwayVirtualPC](https://github.com/awaysu/AwayVirtualPC) 管理，兩邊不合併編譯，只靠它的命令列與 MCP 溝通
+（`src-tauri/src/vpc.rs`）。目前只有 Windows，只支援 Claude Code 與 Codex。
+
+### 先裝範本 VM：設定 → 虛擬主機
+
+- 四種：Windows 11、Windows 10、Ubuntu（選 ISO 自動安裝），Android（用電腦上的 Android SDK，不用 ISO）。
+  VM 名稱固定是 `awayterm-win11`、`awayterm-win10`、`awayterm-ubuntu`、`awayterm-android`。
+- 開始前會提醒要花多久（Windows 約 30–60 分鐘、Ubuntu 約 15–30 分鐘）；安裝在背景跑、不開 VM 視窗，
+  關掉設定視窗也會繼續，裝好或失敗會跳提示。
+- 進度條：AwayVirtualPC 不回報安裝進度，所以是拿**VM 磁碟長了多大**對照預估大小（Win11 14 GB、
+  Win10 11 GB、Ubuntu 6 GB）估的，旁邊另外顯示經過時間。
+- Ubuntu 的帳號在安裝後第一次開機才由 cloud-init 建立：AwayTerminal 會在範本裡先開一次機
+  （`cloud-init status --wait`）再關機，複製出來的 VM 就不必再等。
+- Windows 11 走 Hyper-V：帳號要在「Hyper-V Administrators」群組。
+- 「裝好了」記在 `settings.json` 的 `vpcReady`；用的時候再和 AwayVirtualPC 的清單核對
+  （在 AwayVirtualPC 裡被刪掉的不算）。安裝中的記在 `vpcInstalling`：安裝途中關掉 AwayTerminal，
+  VM 會自己繼續裝，下次開啟接著監看。
+- VM 自己關機時，磁碟要長到預估大小的三分之一以上才算裝好；否則是「安裝程式提前停止」
+  （例如 Windows 10 那格放了 Windows 11 的光碟，QEMU 沒有 TPM，開機 40 秒就停）。選光碟時檔名看起來是
+  別的系統也會先問一次。
+
+### 分頁右鍵「在 AwayVirtualPC 執行」
+
+- 只在 Claude Code、Codex 的分頁出現；一台範本都沒裝好時是灰的。
+- 同沙盒：勾的是**連線設定**（`CustomConn.vm`），下次啟動分頁才生效，改完會問要不要現在重開。
+- 勾了之後開 agent 時：
+  - Claude Code：`--mcp-config <設定資料夾>/vpc/mcp.json --append-system-prompt-file <設定資料夾>/vpc/agent-<前綴>.md`
+    （不動專案裡的 `.mcp.json`）
+  - Codex：`-c mcp_servers.awayvpc.command=… -c mcp_servers.awayvpc.args=['mcp'] -c developer_instructions=…`
+    （Codex 沒有檔案版的附加指示，帶一句短指引叫它先讀那個檔）
+- 給 agent 的指示：程式要在 VM 裡跑；用 `vm_clone` 從範本複製**臨時** VM（關機後自己刪除），名稱一律用
+  這個分頁的前綴（例如 `at-3f9a1c-1`）；沒有使用者要求不開 VM 視窗；測完 `vm_stop`。
+- 做不到（找不到 AwayVirtualPC、沒有範本…）就照常開 agent、不接 VM，原因用提示告訴使用者。
+
+### 執行中的虛擬主機、離開程式
+
+- 「設定 → 虛擬主機」下半部列出 AwayVirtualPC 裡沒關機的 VM：哪個分頁的 agent 開的、是不是安裝中的範本、
+  是不是臨時的；每台可以「顯示 VM 畫面」或「關機」（先正常關機，60 秒沒關就斷電）。設定開著時每 5 秒更新。
+- **離開 AwayTerminal 不會關掉虛擬主機**（使用者 2026-12-17 指定）。還有在跑的，離開對話框會列出來提醒，
+  可勾「離開時一併關掉這些虛擬主機」（預設不勾；交給獨立的 AwayVirtualPC 行程去關，不拖慢離開）。
+
+### 看畫面、收尾
+
+分頁右鍵「沙盒模式」下面是「虛擬電腦 ▸」子選單（使用者 2026-12-17 指定的排法與名稱）：
+
+| 項目 | 做什麼 |
+|---|---|
+| 狀態：… | 只顯示：未接上／關機／開機（VM 名稱），開選單時問 AwayVirtualPC |
+| 虛擬電腦執行 | **每個分頁各自勾**（使用者 2026-12-17）：新開的分頁一律不接；切換時問過就重新啟動這個分頁（放回原位）。不記在連線設定（`CustomConn.vm` 已不用）。沒有裝好的範本時灰掉 |
+| 執行完關機 | 開關，預設關；只影響這個分頁，立即生效 |
+| 顯示虛擬電腦 | 打開 AwayVirtualPC 的視窗並選好這個分頁的 VM。**關掉那個視窗不影響 VM** |
+| 開機虛擬電腦 | 這個分頁有 VM 就開它；沒有就從範本複製一台臨時的（範本不只一台時先問），agent 之後沿用 |
+| 關機虛擬電腦 | 先確認，再關這個分頁的 VM（60 秒沒關就斷電） |
+
+「虛擬電腦執行」以外的項目要這次啟動時有接上 VM 才能按，沒接上時灰掉。
+
+- 每個分頁只管自己的 VM：名稱前綴 `at-xxxxxx-`（`vpc::belongs_to`），A 分頁碰不到 B 分頁的。
+- **agent 做完預設不關機**：指示檔叫 agent 做完把 VM 留著（結果留在畫面上），使用者按「顯示VM」看。
+  指示也叫 agent 先 `vm_list`，沿用這個分頁已有的 VM。
+- 勾了「執行完關機」：`status.rs` 的忙→閒（而且這段忙碌真的送出過工作，同 Telegram 完成推播的判斷）
+  交給 `vpc::on_tab_idle`；再靜止 20 秒、畫面不是在問使用者（允許工具、y/n）才關這個分頁的 VM。
+- 關分頁：背景把這個分頁前綴的 VM 關機（臨時 VM 關機後自己刪除）、沒開過機的臨時 VM 直接刪；
+  指示檔一起刪。不是臨時的（agent 沒照指示）只關機不刪。
+- AwayVirtualPC 的限制照舊：agent 只能刪自己複製出來的 VM、`guest_push` 只能用專案資料夾裡的檔案、
+  同時最多 2 台 VM。
+
+### 驗證
+
+`AWAYVPC_HOME=<暫存資料夾> VITE_VERIFY_ONLY=vpc VITE_VERIFY_CLAUDE=<claude.exe> node scripts/dev-verify.mjs 1 600`
+（AwayVirtualPC.exe 要在 PATH）：裝 Android 範本、開勾了 VM 的 Claude Code 分頁、打 `/mcp` 確認
+`awayvpc` 連上、收尾時移除範本。不會動到使用者的 VM（`AWAYVPC_HOME`）。
+
+### 其他做法（2.1.16 之前的評估，留作參考）
+
+三個選項：
 
 | 做法 | 怎麼做 | 代價 |
 |---|---|---|

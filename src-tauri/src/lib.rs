@@ -43,6 +43,7 @@ pub mod telegram;
 pub mod telnet;
 pub mod toolbar;
 pub mod ttl;
+pub mod vpc;
 pub mod winicon;
 pub mod winpos;
 
@@ -124,6 +125,21 @@ pub fn run() {
             commands::tab_panel_set,
             adb::adb_devices,
             adb::adb_download,
+            vpc::vpc_status,
+            vpc::vpc_install,
+            vpc::vpc_install_cancel,
+            vpc::vpc_remove,
+            vpc::vpc_pick_iso,
+            vpc::vpc_pick_path,
+            vpc::vpc_show_tab,
+            vpc::vpc_tab_running,
+            vpc::vpc_set_stop_after,
+            vpc::vpc_start_tab,
+            vpc::vpc_running,
+            vpc::vpc_stop,
+            vpc::vpc_show,
+            vpc::vpc_iso_check,
+            vpc::vpc_stop_detached,
             remotes::remote_saved_get,
             remotes::remote_saved_set,
             #[cfg(windows)]
@@ -355,6 +371,11 @@ pub fn run() {
                 println!("[AwayTerminal] --verify：不啟動真的 Telegram 遠端（改由 telegram_probe 用假 Bot API 驗）");
             }
 
+            // AwayVirtualPC（2.1.16）：上次安裝範本到一半就關掉程式的，接著監看（VM 自己會繼續裝）
+            if !verifying {
+                vpc::resume_installs(app.handle().clone(), store.clone());
+            }
+
             // 模型清單的「自動更新」（2.0.7）：每分鐘看一次時間，到了選的整點就重新問一次
             agent::models::spawn_auto_refresh(store.clone());
 
@@ -408,6 +429,8 @@ pub fn run() {
                 // conhost / OpenConsole 鎖住資料夾（舊版踩雷）。
                 app.state::<SessionManager>().close_all();
                 if let Some(store) = app.try_state::<Arc<SettingsStore>>() {
+                    // AwayVirtualPC 的 VM **不在這裡關**（2.1.16，使用者 2026-12-17 指定）：離開 AwayTerminal
+                    // 不影響正在跑的虛擬主機，要關就到「設定 → 虛擬主機」按關機
                     store.flush();
                 }
             }

@@ -32,6 +32,9 @@ const ALLOW = [
   ['src/update.rs', '假伺服器', 'update_verify 的訊息，只有 --verify 跑得到'],
   ['src/telegram/probe.rs', '', '整個檔案只有 --verify 跑得到（假 Bot API ＋檢查項目的名稱）'],
   ['src/telegram/tidy.rs', '^[一-鿿]$', '正規表示式的字元範圍，不是句子'],
+  ['src/output.rs', 'pump 已停', '寫進 diag.log 的診斷原因（diag::line），不是介面文字'],
+  ['src/output.rs', 'pump 排空中', '同上'],
+  ['src/output.rs', '[pump] session', '同上'],
 ];
 
 function walk(dir) {

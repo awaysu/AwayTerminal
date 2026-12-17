@@ -133,10 +133,9 @@ pub fn ocdb_should_warn(
 ) -> Option<String> {
     let c = if let Some(name) = conn.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         crate::custom::find(&settings, name)?
-    } else if let Some(a) = agent {
-        crate::agent::plan_slot(&settings, &teams, &a.team, a.index).ok()?.conn
     } else {
-        return None;
+        let a = agent?;
+        crate::agent::plan_slot(&settings, &teams, &a.team, a.index).ok()?.conn
     };
     should_warn(&c)
 }

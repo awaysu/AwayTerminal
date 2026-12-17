@@ -247,6 +247,8 @@ pub fn apply(old: &serde_json::Value, to: &mut AppSettings) -> ImportReport {
                 // 舊版沒有沙盒 → 用新版的規則決定：照「新增的自訂連線預設開啟沙盒」
                 //（出廠值是關），WSL／ADB 永遠關
                 sandbox: to.sandbox_default && !matches!(name.as_str(), "WSL" | "ADB"),
+                vm: false,
+                vm_stop_after: false,
             };
             // 同名的不重複加（使用者可能已經自己加過）
             if !to

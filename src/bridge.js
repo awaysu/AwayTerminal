@@ -429,6 +429,8 @@ export async function createSession(opts = {}) {
     model: opts.model || null,
     // 恢復分頁：要倒回第幾筆的畫面（`restore_list` 的索引）
     restore: opts.restore === undefined ? null : opts.restore,
+    // 這個分頁要不要接虛擬電腦（每個分頁各自勾；省略＝不接）
+    vm: opts.vm === true,
     onEvent,
   });
 
@@ -440,6 +442,8 @@ export async function createSession(opts = {}) {
   log(
     `[bridge] session ${info.id} pid=${info.pid} shell=${info.shell} flags=${info.flags || '-'} backend=${info.backend} title=${info.title}`
   );
+  // 分頁照樣開了，但有一件事要讓使用者知道（例如「在 AwayVirtualPC 執行」這次沒接上 VM）
+  if (info.notice) toast(info.notice);
   return info;
 }
 

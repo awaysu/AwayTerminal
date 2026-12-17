@@ -23,6 +23,7 @@ import { initComDialog, openComDialog } from './comdlg.js';
 import { initMacro, runMacroForTab } from './macro.js';
 import { initCompose, openCompose } from './compose.js';
 import { initSettings } from './setdlg.js';
+import { vpcSupported } from './vpcset.js';
 import { initAbout } from './about.js';
 import { initRemoteDialog } from './remotedlg.js';
 import { initAdb, openAdb, openBuiltinAdb, isAdbConn } from './adb.js';
@@ -87,6 +88,8 @@ function tooltipFor(tab) {
   } else if (tab.connSandbox === false) {
     s += `\n${T['sb.tipOff']}`;
   }
+  // 在 AwayVirtualPC 執行（2.1.16）：這個分頁的 agent 開的 VM 都叫 `<前綴>…`
+  if (tab.vmPrefix) s += `\n${fmt('vpc.tipOn', tab.vmPrefix)}`;
   return s;
 }
 
@@ -709,6 +712,142 @@ async function toggleSandbox(id) {
   }
 }
 
+/**
+ * 右鍵「虛擬電腦 ▸ 虛擬電腦執行」（2.1.16，`src-tauri/src/vpc.rs`）。**每個分頁各自勾**（使用者 2026-12-17）：
+ * 新開的分頁一律不接；MCP 與指示是啟動 agent 時給的，所以切換＝問過之後用同一條連線重新啟動這個分頁
+ * （放回原位）。不記在連線設定裡。
+ */
+async function toggleVm(id) {
+  const tab = state.tabs.find((t) => t.id === id);
+  if (!tab || !tab.connName || tab.connVm === null || tab.connVm === undefined) return;
+  const next = !tab.vmPrefix;
+  if (!(await askYesNo(T['vpc.menu'], fmt(next ? 'vpc.askAttach' : 'vpc.askDetach', tab.title)))) return;
+  const order = state.tabs.map((t) => t.id);
+  const at = order.indexOf(id);
+  await invoke('tab_close', { id });
+  try {
+    const info = await createSession({
+      kind: 'conn',
+      conn: tab.connName,
+      cwd: tab.workDir || null,
+      model: tab.model || '',
+      vm: next,
+    });
+    if (at >= 0) {
+      const ids = order.filter((x) => x !== id);
+      ids.splice(at, 0, info.id);
+      await invoke('tabs_reorder', { ids }).catch((e) => log(`[tabbar] 虛擬電腦重開後排序失敗：${e}`));
+    }
+  } catch (e) {
+    await showInfo(T['msg.connectFail'], String(e));
+  }
+}
+
+/**
+ * 右鍵「顯示 VM 畫面」：打開 AwayVirtualPC 的視窗並選好這個分頁的 agent 正在用的 VM。
+ * 不想看就直接關掉那個視窗——VM 是自己的行程，關視窗不影響它。
+ */
+async function showVmScreen(id) {
+  try {
+    const name = await invoke('vpc_show_tab', { id });
+    log(`[tabbar] 顯示 VM 畫面：${name}`);
+  } catch (e) {
+    await showInfo(T['vpc.showVm'], String(e));
+  }
+}
+
+/**
+ * 右鍵「關閉 VM」（使用者要求）：把這個分頁 agent 開著的虛擬主機關機（先正常關機，60 秒沒關就斷電；
+ * 臨時的關機後 AwayVirtualPC 會自己刪掉）。分頁本身不動，agent 之後要用會再複製一台。
+ */
+async function stopTabVms(id) {
+  let names;
+  try {
+    names = await invoke('vpc_tab_running', { id });
+  } catch (e) {
+    await showInfo(T['vpc.stopVm'], String(e));
+    return;
+  }
+  if (names.length === 0) {
+    await showInfo(T['vpc.stopVm'], T['vpc.tabNoVm']);
+    return;
+  }
+  if (!(await askYesNo(T['vpc.stopVm'], fmt('vpc.askStopTab', names.join('、'))))) return;
+  toast(fmt('vpc.stoppingToast', names.join('、')));
+  const failed = [];
+  for (const name of names) {
+    try {
+      await invoke('vpc_stop', { name });
+    } catch (e) {
+      failed.push(`${name}：${e}`);
+    }
+  }
+  log(`[tabbar] 關閉 VM：${names.join(',')}${failed.length ? `，失敗 ${failed.join('; ')}` : ''}`);
+  if (failed.length) await showInfo(T['vpc.stopVm'], failed.join('\n'));
+  else toast(fmt('vpc.stoppedToast', names.join('、')));
+}
+
+/**
+ * 右鍵「開機虛擬電腦」：這個分頁有 VM 就開它；沒有就從範本複製一台臨時的（裝好的範本不只一台時先問）。
+ * 不開視窗，要看按「顯示虛擬電腦」。agent 之後會沿用這一台（說明檔叫它先 `vm_list`）。
+ */
+async function startTabVm(id, template) {
+  if (!template) toast(T['vpc.startingToast']);
+  let r;
+  try {
+    r = await invoke('vpc_start_tab', { id, template: template || null });
+  } catch (e) {
+    await showInfo(T['vpc.startVm'], String(e));
+    return;
+  }
+  if (r.action === 'pick') {
+    const key = await askFromList(
+      T['vpc.startVm'],
+      r.choices.map(([value, label]) => ({ value, label })),
+    );
+    if (key) startTabVm(id, key);
+    return;
+  }
+  log(`[tabbar] 開機VM：${r.action} ${r.name}`);
+  toast(fmt(r.action === 'running' ? 'vpc.alreadyRunning' : 'vpc.startedToast', r.name));
+}
+
+/**
+ * 「虛擬電腦 ▸」子選單：狀態一行（開著的話問後端是哪一台）、其餘項目沒接上虛擬電腦就灰掉。
+ * 「虛擬電腦執行」的勾勾與灰掉在呼叫端處理（同沙盒）。
+ */
+function fillVpcMenu(tab) {
+  const attached = !!tab.vmPrefix;
+  const notAttachedTip = T['vpc.needRunInVm'];
+  for (const it of [el.menuVmStopAfter, el.menuVmShow, el.menuVmStart, el.menuVmStop]) {
+    it.classList.toggle('disabled', !attached);
+    it.title = attached ? '' : notAttachedTip;
+  }
+  el.menuVmStopAfter.textContent = `${T['vpc.stopAfter']}${attached && tab.vmStopAfter ? ' ✓' : ''}`;
+  const status = (s) => {
+    el.menuVmStatus.textContent = fmt('vpc.status', s);
+  };
+  if (!attached) {
+    status(T['vpc.statusNone']);
+    return;
+  }
+  status(T['vpc.statusChecking']);
+  invoke('vpc_tab_running', { id: tab.id })
+    .then((names) => status(names.length ? fmt('vpc.statusOn', names.join('、')) : T['vpc.statusOff']))
+    .catch(() => status(T['vpc.statusOff']));
+}
+
+/** 右鍵「執行完關機」：切換這個分頁（立即生效），也記成這條連線的預設。 */
+async function toggleStopAfter(id) {
+  const tab = state.tabs.find((t) => t.id === id);
+  if (!tab) return;
+  try {
+    await invoke('vpc_set_stop_after', { id, on: !tab.vmStopAfter });
+  } catch (e) {
+    await showInfo(T['vpc.stopAfter'], String(e));
+  }
+}
+
 /** 清除沙盒 worktree（**分支保留**）。 */
 async function clearSandbox(id) {
   const tab = state.tabs.find((t) => t.id === id);
@@ -958,6 +1097,27 @@ function installStripEvents() {
       // 勾勾放在文字**後面**：放前面的話這一項的字會比其他項目往右縮，整排對不齊
       const on = tab.connSandbox === true;
       el.menuSandbox.textContent = `${T['sb.menu']}${on ? ' ✓' : ''}`;
+    }
+    // 虛擬電腦（2.1.16）：只有 Claude Code／Codex 的分頁（`connVm` 不是 null）、只有 Windows。
+    // 勾勾＝這個分頁有接上（每個分頁各自勾）。一台範本都還沒裝好就灰掉（已經接上的仍可取消）
+    const vmConn = hasConn && vpcSupported() && tab.connVm !== null && tab.connVm !== undefined;
+    el.menuVpc.hidden = !vmConn;
+    if (vmConn) fillVpcMenu(tab);
+    if (vmConn) {
+      const on = !!tab.vmPrefix;
+      el.menuVm.textContent = `${T['vpc.menu']}${on ? ' ✓' : ''}`;
+      el.menuVm.classList.toggle('disabled', !on);
+      el.menuVm.title = '';
+      if (!on) {
+        // 範本有沒有裝好要問後端（設定裡的 vpcReady），選單先開、回來再更新
+        invoke('settings_get')
+          .then((st) => {
+            const ready = (st.vpcReady || []).length > 0;
+            el.menuVm.classList.toggle('disabled', !ready);
+            el.menuVm.title = ready ? '' : T['vpc.needTemplate'];
+          })
+          .catch(() => {});
+      }
     }
     // 推播要不要：只看「遠端設定」的全域開關（2.1.3 拿掉逐分頁的「推播到 Telegram」，使用者指定）
     tidyMenuSeps(el.tabMenu);
@@ -1350,7 +1510,8 @@ function installMenus() {
     }
     const item = e.target.closest('[data-act]');
     if (!item) return;
-    if (item.dataset.act === 'color' || item.dataset.act === 'ma-delivery') return; // 有子選單，點父項不動作
+    if (item.dataset.act === 'color' || item.dataset.act === 'ma-delivery' || item.dataset.act === 'vpc') return; // 有子選單，點父項不動作
+    if (item.dataset.act === 'vm-status') return; // 只是顯示狀態
     const team = teamOfTab(id);
     hideMenus();
     if (item.dataset.act === 'chat-topic') {
@@ -1404,6 +1565,14 @@ function installMenus() {
     else if (item.dataset.act === 'restart') restartTab(id);
     else if (item.dataset.act === 'sandbox') toggleSandbox(id);
     else if (item.dataset.act === 'sandbox-clear') clearSandbox(id);
+    else if (item.dataset.act === 'vm') {
+      if (!item.classList.contains('disabled')) toggleVm(id);
+    } else if (item.dataset.act.startsWith('vm-') && item.classList.contains('disabled')) {
+      // 沒接上虛擬電腦（或狀態那一行）：不動作
+    } else if (item.dataset.act === 'vm-show') showVmScreen(id);
+    else if (item.dataset.act === 'vm-stop') stopTabVms(id);
+    else if (item.dataset.act === 'vm-start') startTabVm(id);
+    else if (item.dataset.act === 'vm-stopafter') toggleStopAfter(id);
     else if (item.dataset.act === 'close') closeTab(id);
   });
 
@@ -1980,6 +2149,10 @@ function applyTexts() {
     setText(el.tabMenu, '[data-act="restart"]', T['menu.restart']);
     setText(el.tabMenu, '[data-act="close"]', T['menu.close']);
     setText(el.tabMenu, '[data-act="sandbox-clear"]', T['sb.clear']);
+    el.menuVpc.firstChild.nodeValue = T['vpc.group'];
+    setText(el.tabMenu, '[data-act="vm-show"]', T['vpc.showVm']);
+    setText(el.tabMenu, '[data-act="vm-stop"]', T['vpc.stopVm']);
+    setText(el.tabMenu, '[data-act="vm-start"]', T['vpc.startVm']);
     // 代理團隊那幾項（「投遞」有子選單，只換前面那段文字）
     const dev = el.tabMenu.querySelector('[data-act="ma-delivery"]');
     if (dev && dev.firstChild) dev.firstChild.nodeValue = T['ma.menuDelivery'];
@@ -2073,6 +2246,13 @@ export async function initTabBar() {
   el.menuOpenFolder = el.tabMenu.querySelector('[data-act="open-folder"]');
   el.menuRestart = el.tabMenu.querySelector('[data-act="restart"]');
   el.menuSandbox = el.tabMenu.querySelector('[data-act="sandbox"]');
+  el.menuVpc = el.tabMenu.querySelector('[data-act="vpc"]');
+  el.menuVmStatus = el.tabMenu.querySelector('[data-act="vm-status"]');
+  el.menuVm = el.tabMenu.querySelector('[data-act="vm"]');
+  el.menuVmShow = el.tabMenu.querySelector('[data-act="vm-show"]');
+  el.menuVmStop = el.tabMenu.querySelector('[data-act="vm-stop"]');
+  el.menuVmStart = el.tabMenu.querySelector('[data-act="vm-start"]');
+  el.menuVmStopAfter = el.tabMenu.querySelector('[data-act="vm-stopafter"]');
   el.menuSandboxClear = el.tabMenu.querySelector('[data-act="sandbox-clear"][data-conn]');
   el.menuSandboxClearTeam = el.tabMenu.querySelector('[data-act="sandbox-clear"][data-team]');
   el.toast = $('toast');
@@ -2123,7 +2303,7 @@ export async function initTabBar() {
   initComDialog();
   await initMacro({ askYesNo, showInfo });
   await initCompose({ toast });
-  initSettings({ showInfo, hideMenus, askYesNo, askFromList });
+  initSettings({ showInfo, hideMenus, askYesNo, askFromList, toast });
   initAbout({ showInfo, hideMenus });
   // 遠端設定（Telegram）：2.1.5 起是設定視窗的「遠端」那一類（setdlg.js 驅動）
   initRemoteDialog({ showInfo, hideMenus });
@@ -2152,6 +2332,11 @@ export async function initTabBar() {
   // 自訂連線：清單一變就重畫「新分頁 ▾」那一區
   await initConns(renderConnMenu);
 
+  // 執行完關機（`vpc::on_tab_idle`）：agent 做完、VM 被自動關掉時告訴使用者
+  await listen('vpc-autostop', (e) => {
+    const { names, phase } = e.payload || {};
+    if (Array.isArray(names) && phase === 'stopped') toast(fmt('vpc.autoStopped', names.join('、')));
+  });
   await listen('tab-state', (e) => {
     state = e.payload;
     render();

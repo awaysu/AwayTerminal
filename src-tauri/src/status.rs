@@ -66,11 +66,9 @@ fn tick(app: &AppHandle, manager: &TabManager) {
         .collect();
 
     // Telegram 遠端：忙→閒的那一刻交給遠端服務（先算，`apply_busy` 會把舊值蓋掉）
-    let idled = if crate::telegram::remote::is_running() {
-        manager.busy_transitions(&busy)
-    } else {
-        Vec::new()
-    };
+    // 「執行完關機」（2.1.16，`vpc::on_tab_idle`）也要看忙→閒，所以一律算
+    let idled = manager.busy_transitions(&busy);
+    let telegram = crate::telegram::remote::is_running();
 
     if manager.apply_busy(&busy) {
         tabs::emit_state(app, manager);
@@ -79,7 +77,11 @@ fn tick(app: &AppHandle, manager: &TabManager) {
     crate::taskbar::set_busy(app, busy.iter().any(|&(_, b)| b));
 
     for ev in idled {
+        // 在 AwayVirtualPC 執行的分頁：agent 做完（真的送出過工作）→ 勾了「執行完關機」就關這個分頁的 VM
         if should_push(&ev) {
+            crate::vpc::on_tab_idle(app, manager, ev.id);
+        }
+        if telegram && should_push(&ev) {
             // 代理團隊只有代表列（Agent-x1）會推播（舊版 `RemoteVisible`）
             let teams = app.try_state::<Arc<crate::agent::TeamManager>>();
             if let Some(t) = &teams {

@@ -16,6 +16,7 @@ import { applyLang, onLangChange } from './i18n.js';
 import { log } from './bridge.js';
 import { loadAppFonts } from './appfonts.js';
 import { fillRemote, checkRemote, applyRemote } from './remotedlg.js';
+import { initVpcSettings, refreshVpc, applyVpcTexts, vpcSupported } from './vpcset.js';
 
 const el = {};
 let hooks = {};
@@ -329,6 +330,8 @@ export async function openSettings(page = 'look') {
   workDirBefore = await invoke('agent_dir_get').catch(() => opened.agentWorkDir || '');
   el.workDir.value = workDirBefore;
   await refreshOcdb();
+  // AwayVirtualPC 那一類：要叫 AwayVirtualPC 列一次 VM，不等它（開設定視窗不該變慢）
+  if (vpcSupported()) refreshVpc();
   // 「遠端」那一類（2.1.5 起欄位在設定視窗裡）
   await fillRemote(opened);
   updateFontButtons();
@@ -376,6 +379,7 @@ const NAV_KEYS = {
   conn: 'settings.navConn',
   log: 'settings.navLog',
   remote: 'settings.navRemote',
+  vpc: 'settings.navVpc',
 };
 
 /**
@@ -532,6 +536,7 @@ function applyTexts() {
   for (const b of el.navButtons) {
     b.textContent = T[NAV_KEYS[b.dataset.page]] || b.dataset.page;
   }
+  applyVpcTexts();
   el.lWorkDir.textContent = T['settings.groupWorkDir'];
   el.lOcdb.textContent = T['settings.groupOcdb'];
   el.lOcdbSize.textContent = T['settings.ocdbSize'];
@@ -636,6 +641,13 @@ export function initSettings(injected) {
   }
   el.nav = $('st-nav');
   el.navButtons = [...el.nav.querySelectorAll('button[data-page]')];
+  // AwayVirtualPC（2.1.16）先只做 Windows：其他平台整類拿掉（按鈕藏起來、鍵盤也跳過它）
+  if (!vpcSupported()) {
+    const b = el.navButtons.find((x) => x.dataset.page === 'vpc');
+    if (b) b.hidden = true;
+    el.navButtons = el.navButtons.filter((x) => x !== b);
+  }
+  initVpcSettings(hooks);
   el.lWorkDir = $('st-l-workdir');
   el.lOcdb = $('st-l-ocdb');
   el.lOcdbSize = $('st-l-ocdbsize');

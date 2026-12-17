@@ -138,6 +138,22 @@
     <!-- 沙盒（自訂連線分頁）：勾勾（在文字後面）顯示的是**連線設定**的值，改了下次啟動生效 -->
     <div class="menu-item" data-act="sandbox">沙盒模式</div>
     <div class="menu-item" data-act="sandbox-clear" data-conn="1">清除沙盒…</div>
+    <!-- 虛擬電腦 ▸（2.1.16，Claude Code／Codex 分頁；使用者 2026-12-17 指定的排法）：
+         「虛擬電腦執行」的勾勾同沙盒，是**連線設定**的值，沒有裝好的範本時灰掉；
+         其餘項目要這次啟動時有接上虛擬電腦才能按（沒接上時灰掉） -->
+    <div class="menu-item has-sub" data-act="vpc">虛擬電腦
+      <span class="menu-arrow">&#9656;</span>
+      <div class="popup-menu submenu" id="vpc-menu">
+        <div class="menu-item disabled" data-act="vm-status">狀態：關機</div>
+        <div class="menu-sep"></div>
+        <div class="menu-item" data-act="vm">虛擬電腦執行</div>
+        <div class="menu-item" data-act="vm-stopafter">執行完關機</div>
+        <div class="menu-sep"></div>
+        <div class="menu-item" data-act="vm-show">顯示虛擬電腦</div>
+        <div class="menu-item" data-act="vm-start">開機虛擬電腦</div>
+        <div class="menu-item" data-act="vm-stop">關機虛擬電腦</div>
+      </div>
+    </div>
     <div class="menu-sep"></div>
     <!-- AI 聊天室那一列才顯示 -->
     <div class="menu-item" data-act="chat-setup" data-chat="1">AI聊天室設定…</div>
@@ -613,6 +629,10 @@
       <div id="exitdlg-body"></div>
       <!-- 有連線中的分頁（SSH／Telnet／連接埠）時的紅字提醒（TASK-030；照舊版 1.x） -->
       <div id="exitdlg-warn" hidden></div>
+      <!-- 還有虛擬主機在跑（2.1.16，使用者要求）：離開 AwayTerminal **不會**關掉它們，只提醒；
+           要一起關就勾（預設不勾） -->
+      <div id="exitdlg-vm" hidden></div>
+      <label id="ex-vm-row" class="sd-check" hidden><input id="ex-vm" type="checkbox" /><span id="ex-l-vm"></span></label>
       <label class="sd-check"><input id="ex-restore" type="checkbox" /><span id="ex-l-restore"></span></label>
       <label class="sd-check ex-sub"><input id="ex-history" type="checkbox" /><span id="ex-l-history"></span></label>
       <label class="sd-check"><input id="ex-md" type="checkbox" /><span id="ex-l-md"></span></label>
@@ -684,6 +704,8 @@
         <button type="button" role="tab" data-page="log"></button>
         <!-- 遠端（2.1.5）：工具列的「遠端設定」收進來，騰位置給 GitHub；欄位就在這一頁 -->
         <button type="button" role="tab" data-page="remote"></button>
+        <!-- 虛擬主機（2.1.16，只在 Windows 顯示；使用者要求叫「虛擬主機」）：AwayVirtualPC 的範本與執行中的 VM（vpcset.js） -->
+        <button type="button" role="tab" data-page="vpc"></button>
       </nav>
 
       <!-- 六頁疊在同一格（2.0.8 起的做法，使用者要求「不要讓視窗忽大忽小」）：`.st-pages` 是一格的 grid，
@@ -891,6 +913,30 @@
         <label class="sd-check rm-notify-row"><input id="rm-notify" type="checkbox" /><span id="rm-l-notify"></span></label>
         <div id="rm-hint" class="sd-hint"></div>
         <div id="rm-note" class="sd-hint"></div>
+      </fieldset>
+      </div>
+
+      <!-- AwayVirtualPC（2.1.16）：安裝 AwayTerminal 預設的範本 VM（Windows 11／10、Ubuntu 選 ISO 自動安裝，
+           Android 用 Android SDK）。按鈕**立刻生效**（同 OpenCode 資料庫的「清理」），不等「確定」。
+           每一列由 vpcset.js 產生 -->
+      <div class="st-page st-off" data-page="vpc" role="tabpanel">
+      <fieldset>
+        <legend id="vpc-l-title"></legend>
+        <div class="sd-row st-weak">
+          <span id="vpc-exe" class="sd-hint vpc-exe"></span>
+          <button id="vpc-exe-pick" type="button"></button>
+          <button id="vpc-download" type="button"></button>
+        </div>
+        <div id="vpc-list" class="vpc-list"></div>
+        <div id="vpc-hint" class="sd-hint"></div>
+        <div id="vpc-note" class="sd-hint"></div>
+        <div class="sd-hint"><span id="vpc-l-dl"></span> <a id="vpc-dl-link" href="#"></a></div>
+      </fieldset>
+      <!-- 執行中的虛擬主機（使用者要求）：看得到哪幾台在跑、是哪個分頁開的，可以關機。
+           離開 AwayTerminal **不會**自動關（使用者指定），要關就在這裡按。設定開著時每 5 秒更新 -->
+      <fieldset>
+        <legend id="vpc-l-running"></legend>
+        <div id="vpc-running" class="vpc-list vpc-running"></div>
       </fieldset>
       </div>
       </div>

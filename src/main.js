@@ -959,9 +959,159 @@ async function verifyIpcFallback() {
   log(lines.join('\n'));
 }
 
+/**
+ * 在 AwayVirtualPC 執行（2.1.16）的 app 端路徑。只在 `VITE_VERIFY_ONLY=vpc` 時跑：要真的叫
+ * AwayVirtualPC、開 Claude Code。執行時請把 `AWAYVPC_HOME` 指到暫存資料夾（不動使用者的 VM），
+ * `VITE_VERIFY_CLAUDE`＝claude 執行檔。範本用 Android（不用 ISO，幾秒就建好；要有 Android SDK）。
+ *
+ * 1. 設定頁的狀態：找得到 AwayVirtualPC、四台範本都列出來
+ * 2. 安裝 Android 範本：`vpc-install` 事件走到 done、狀態變 ready
+ * 3. 勾了「在 AwayVirtualPC 執行」的 Claude Code 分頁：命令列帶 MCP 與指示、分頁有 VM 前綴
+ * 4. 在那個分頁打 `/mcp`（不叫模型、不花額度）：看得到 awayvpc 而且連上了
+ * 5. 「顯示 VM 畫面」：沒有開著的 VM 時說沒有
+ * 收尾：關分頁、刪測試連線、移除範本（`vpc_ready` 跟著清掉）
+ */
+async function verifyVpc() {
+  const lines = ['[verify] 在 AwayVirtualPC 執行'];
+  const term = window.AwayTerm;
+  const CONN = '__awayterm_verify_vpc';
+  const ok = {};
+  let tabId = null;
+  try {
+    const st0 = await invoke('vpc_status');
+    ok.status = !!st0.exe && st0.templates.length === 4;
+    lines.push(`[verify] 狀態：exe=${st0.exe} 範本=${st0.templates.map((t) => `${t.key}:${t.state}`).join(',')}`);
+
+    // 2. 安裝 Android 範本，等事件
+    const events = [];
+    const un = await listen('vpc-install', (e) => events.push(e.payload));
+    await invoke('vpc_install', { key: 'android', iso: null });
+    for (let i = 0; i < 240 && !events.some((p) => ['done', 'failed', 'cancelled'].includes(p.phase)); i++) await wait(500);
+    un();
+    const last = events[events.length - 1] || {};
+    const st1 = await invoke('vpc_status');
+    const android = st1.templates.find((t) => t.key === 'android');
+    ok.install = last.phase === 'done' && android.state === 'ready';
+    lines.push(`[verify] 安裝 Android：事件 ${events.map((p) => p.phase).join('→')}，狀態 ${android.state} ${last.error || ''}`);
+
+    // 3. 勾了 VM 的 Claude Code 連線
+    const claude = import.meta.env.VITE_VERIFY_CLAUDE;
+    await invoke('custom_save', {
+      conn: {
+        name: CONN,
+        path: claude,
+        args: '',
+        icon: 'claude-code',
+        closeKey: 'ctrl-c',
+        closeCount: 2,
+        pickDir: false,
+        hidden: true,
+        viaPowerShell: false,
+        sandbox: false,
+        vm: false,
+      },
+      originalName: null,
+    });
+    const probe = await invoke('sandbox_probe');
+    const info = await createSession({ kind: 'conn', conn: CONN, cwd: probe.repoDir, vm: true });
+    tabId = info.id;
+    await wait(1000);
+    const tab = currentTabState().tabs.find((t) => t.id === tabId);
+    ok.args = /--mcp-config "[^"]+mcp\.json" --append-system-prompt-file/.test(info.commandLine);
+    ok.prefix = !!(tab && /^at-[0-9a-f]{6}-$/.test(tab.vmPrefix || '')) && tab.connVm === false;
+    lines.push(`[verify] 命令列：${info.commandLine}`);
+    lines.push(`[verify] 分頁 vmPrefix=${tab && tab.vmPrefix} connVm=${tab && tab.connVm} notice=${info.notice || '-'}`);
+
+    // 4. 等 Claude Code 起來，打 /mcp
+    let text = '';
+    for (let i = 0; i < 120; i++) {
+      await wait(500);
+      text = term.tail(tabId, 30).join('\n');
+      if (/trust/i.test(text) && /folder|files/i.test(text)) {
+        await invoke('session_write_text', { id: tabId, text: '\r' });
+        await wait(1500);
+        continue;
+      }
+      if (/[>❯]\s*$/m.test(text) || /\? for shortcuts/.test(text)) break;
+    }
+    await invoke('session_write_text', { id: tabId, text: '/mcp' });
+    await wait(800);
+    await invoke('session_write_text', { id: tabId, text: '\r' });
+    for (let i = 0; i < 40; i++) {
+      await wait(500);
+      text = term.tail(tabId, 40).join('\n');
+      if (text.split('\n').some((l) => /awayvpc/.test(l) && /connected|✔/i.test(l))) break;
+    }
+    // 要在**同一行**看到 awayvpc 與「已連線」，別被狀態列或其他字誤判
+    const row = text.split('\n').find((l) => /awayvpc/.test(l)) || '';
+    ok.mcp = /connected|✔/i.test(row);
+    lines.push(`[verify] /mcp 看得到 awayvpc 而且連上：${ok.mcp}（${row.trim()}）`);
+    if (!ok.mcp) lines.push(`[verify] 畫面：${text.slice(-1500)}`);
+    await invoke('session_write_text', { id: tabId, text: '\u001b' });
+
+    // 4a. 右鍵「開機VM」→ 從範本複製一台、開機；「執行完關機」切換；「關機VM」
+    try {
+      const r1 = await invoke('vpc_start_tab', { id: tabId, template: null });
+      const r2 = await invoke('vpc_start_tab', { id: tabId, template: null });
+      const on = await invoke('vpc_tab_running', { id: tabId });
+      await invoke('vpc_set_stop_after', { id: tabId, on: true });
+      await wait(500);
+      const flag = currentTabState().tabs.find((t) => t.id === tabId)?.vmStopAfter;
+      await invoke('vpc_set_stop_after', { id: tabId, on: false });
+      for (const name of on) await invoke('vpc_stop', { name });
+      const after = await invoke('vpc_tab_running', { id: tabId });
+      ok.start = r1.action === 'cloned' && r2.action === 'running' && on.length === 1 && flag === true && after.length === 0;
+      lines.push(`[verify] 開機VM：${r1.action} ${r1.name} → 再按 ${r2.action}；執行中 ${on.join(',')}；執行完關機 ${flag}；關機後 ${after.length} 台`);
+    } catch (e) {
+      lines.push(`[verify] 開機VM 失敗：${e}`);
+    }
+
+    // 4b. 設定頁「執行中的虛擬主機」與光碟檔名檢查
+    const running = await invoke('vpc_running');
+    const mis = await invoke('vpc_iso_check', { key: 'win10', iso: 'D:/x/Windows11_Client_x64.iso' });
+    ok.running = Array.isArray(running) && mis === 'Windows 11';
+    lines.push(`[verify] 執行中的虛擬主機 ${running.length} 台；Win10 選 Win11 光碟 → ${mis}`);
+
+    // 5. 沒有開著的 VM
+    const shown = await invoke('vpc_show_tab', { id: tabId }).then(
+      (n) => `開了 ${n}`,
+      (e) => `錯誤：${e}`
+    );
+    ok.show = shown.startsWith('錯誤');
+    lines.push(`[verify] 顯示 VM 畫面（沒有 VM 時）：${shown}`);
+  } catch (e) {
+    lines.push(`[verify] 例外：${e && e.stack ? e.stack : e}`);
+  } finally {
+    if (tabId !== null) await invoke('tab_close', { id: tabId }).catch(() => {});
+    await invoke('custom_delete', { name: CONN }).catch(() => {});
+    await wait(500);
+    await invoke('vpc_remove', { key: 'android' }).catch((e) => lines.push(`[verify] 移除範本失敗：${e}`));
+    const st = await invoke('settings_get').catch(() => ({}));
+    lines.push(`[verify] 收尾後 vpcReady=${JSON.stringify(st.vpcReady)}`);
+  }
+  const pass = ['status', 'install', 'args', 'prefix', 'mcp', 'start', 'running', 'show'].every((k) => ok[k]);
+  lines.push(`[verify] 各項：${JSON.stringify(ok)}`);
+  lines.push(`[verify] 在 AwayVirtualPC 執行：${pass ? 'PASS' : 'FAIL'}`);
+  log(lines.join('\n'));
+}
+
 async function awayVerify() {
   const term = window.AwayTerm;
   if (!term) return;
+  if (import.meta.env.VITE_VERIFY_ONLY === 'vpc') {
+    for (let i = 0; i < 20; i++) {
+      await wait(500);
+      const ids = term.ids();
+      if (ids.length && ids.every((id) => term.tail(id, 1).length > 0)) break;
+    }
+    try {
+      await verifyVpc();
+    } catch (e) {
+      log(`[verify] FAIL 「AwayVirtualPC」丟出例外：${e && e.stack ? e.stack : e}`);
+    }
+    log('[verify] 收尾：整段沒人接住的例外（只跑 AwayVirtualPC，不計）');
+    return;
+  }
   // `VITE_VERIFY_ONLY=ipc`：只跑「IPC 退回 postMessage」那一段（重現 2.1.13 卡畫面用，幾十秒就跑完）
   if (import.meta.env.VITE_VERIFY_ONLY === 'ipc') {
     for (let i = 0; i < 20; i++) {

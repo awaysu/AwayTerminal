@@ -134,6 +134,10 @@ pub struct Tab {
     pub reconnect_gen: u64,
     /// 沙盒模式的配置（`None`＝沒開沙盒）。
     pub sandbox: Option<crate::sandbox::Sandbox>,
+    /// 在 AwayVirtualPC 執行（2.1.16）：這個分頁的 agent 開的 VM 名稱前綴（`None`＝沒接 VM）。
+    pub vm_prefix: Option<String>,
+    /// 執行完關機：agent 做完就把這個分頁的 VM 關掉（右鍵切換，立即生效）。
+    pub vm_stop_after: bool,
     /// 這個分頁是哪一條自訂連線開的（右鍵切換沙盒、重新啟動分頁要用）。
     pub conn_name: Option<String>,
     /// 啟動時選的模型（傳給 CLI 的 `--model`；空＝預設）。恢復分頁與我的最愛要存。
@@ -174,6 +178,16 @@ impl OutputTail {
         let overflow = (t.buf.len() + keep).saturating_sub(Self::CAP);
         t.buf.drain(..overflow);
         t.buf.extend(bytes);
+    }
+
+    /// 緩衝裡最後的輸出（最多 [`Self::CAP`]），lossy UTF-8、還沒去 ANSI。
+    pub fn text(&self) -> String {
+        let Ok(t) = self.0.lock() else { return String::new() };
+        let (a, b) = t.buf.as_slices();
+        let mut all = Vec::with_capacity(a.len() + b.len());
+        all.extend_from_slice(a);
+        all.extend_from_slice(b);
+        String::from_utf8_lossy(&all).into_owned()
     }
 
     /// 目前的總位元組數（當作「從現在起」的書籤）。
@@ -235,6 +249,12 @@ pub struct TabView {
     /// 這條自訂連線**設定上**有沒有開沙盒（右鍵選單的勾勾要顯示設定值，
     /// 不是目前分頁的狀態——改設定是下次啟動才生效）。
     pub conn_sandbox: Option<bool>,
+    /// 這個分頁有接上 AwayVirtualPC（右鍵「顯示VM」「開機VM」…只在這種分頁出現）。
+    pub vm_prefix: Option<String>,
+    pub vm_stop_after: bool,
+    /// 這條自訂連線**設定上**的「在 AwayVirtualPC 執行」。`None`＝這條連線不是 Claude Code／
+    /// Codex（不能接 VM，右鍵不顯示這一項）。
+    pub conn_vm: Option<bool>,
     pub conn_name: Option<String>,
     /// 啟動時選的模型（空＝預設）。tooltip 顯示；「沙盒切換後重新啟動分頁」要沿用。
     pub model: String,
@@ -788,6 +808,39 @@ impl TabManager {
     }
 
     /// 這個分頁的沙盒配置。
+    /// 接了 AwayVirtualPC 的分頁：`(id, VM 前綴, 標題)`。
+    pub fn vm_prefixes(&self) -> Vec<(u32, String, String)> {
+        self.lock()
+            .tabs
+            .values()
+            .filter_map(|t| t.vm_prefix.clone().map(|p| (t.id, p, t.title.clone())))
+            .collect()
+    }
+
+    /// `(VM 前綴, 執行完關機)`；沒接 VM 的分頁＝`None`。
+    pub fn vm_of(&self, id: u32) -> Option<(String, bool)> {
+        let inner = self.lock();
+        let t = inner.tabs.get(&id)?;
+        t.vm_prefix.clone().map(|p| (p, t.vm_stop_after))
+    }
+
+    /// 切換「執行完關機」（`None`＝分頁不在或沒接虛擬電腦）。
+    pub fn set_vm_stop_after(&self, id: u32, on: bool) -> Option<()> {
+        let mut inner = self.lock();
+        let t = inner.tabs.get_mut(&id)?;
+        t.vm_prefix.as_ref()?;
+        t.vm_stop_after = on;
+        Some(())
+    }
+
+    pub fn is_busy(&self, id: u32) -> bool {
+        self.lock().tabs.get(&id).is_some_and(|t| t.busy)
+    }
+
+    pub fn vm_prefix_of(&self, id: u32) -> Option<String> {
+        self.lock().tabs.get(&id).and_then(|t| t.vm_prefix.clone())
+    }
+
     pub fn sandbox_of(&self, id: u32) -> Option<crate::sandbox::Sandbox> {
         self.lock().tabs.get(&id).and_then(|t| t.sandbox.clone())
     }
@@ -852,6 +905,9 @@ impl TabManager {
                     },
                     sandbox: t.sandbox.clone(),
                     conn_sandbox: conn_sandbox_of(t.conn_name.as_deref(), conns),
+                    vm_prefix: t.vm_prefix.clone(),
+                    vm_stop_after: t.vm_stop_after,
+                    conn_vm: conn_vm_of(t.conn_name.as_deref(), conns),
                     conn_name: t.conn_name.clone(),
                     model: t.model.clone(),
                     reconnectable: t.conn.is_some()
@@ -874,6 +930,20 @@ impl TabManager {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// 某條自訂連線**設定上**的「在 AwayVirtualPC 執行」（找不到連線、或不是 Claude Code／Codex
+/// 就回 `None`）。
+fn conn_vm_of(name: Option<&str>, conns: &[crate::settings::CustomConn]) -> Option<bool> {
+    use crate::agent::adapters::Backend;
+    let name = name?;
+    let c = conns.iter().find(|c| c.name.eq_ignore_ascii_case(name))?;
+    matches!(
+        crate::agent::adapters::backend_of(c),
+        Some(Backend::ClaudeCode | Backend::Codex)
+    )
+    // 只表示「這種分頁可以接虛擬電腦」：有沒有接上看分頁的 `vm_prefix`（每個分頁各自勾，2.1.16）
+    .then_some(false)
 }
 
 /// 某條自訂連線**設定上**的沙盒開關（找不到連線就回 `None`）。
@@ -1066,6 +1136,8 @@ mod tests {
             reconnect_attempt: 0,
             reconnect_gen: 0,
             sandbox: None,
+            vm_prefix: None,
+            vm_stop_after: false,
             conn_name: None,
             model: String::new(),
             work_dir: String::new(),

@@ -16,6 +16,7 @@ import { listen } from '@tauri-apps/api/event';
 import { T, fmt } from './strings.js';
 import { onLangChange } from './i18n.js';
 import { currentTabState } from './tabbar.js';
+import { vpcSupported } from './vpcset.js';
 
 /**
  * 照上次存下的清單重開分頁。回傳成功恢復幾個（0＝沒有紀錄，呼叫端要開預設分頁）。
@@ -29,6 +30,7 @@ function applyTexts() {
   $('ex-l-restore').textContent = T['exit.restore'];
   $('ex-l-history').textContent = T['exit.history'];
   $('ex-l-md').textContent = T['exit.updateMd'];
+  $('ex-l-vm').textContent = T['exit.stopVms'];
   el.go.textContent = T['exit.go'];
   el.cancel.textContent = T['dlg.cancel'];
 }
@@ -160,6 +162,9 @@ export async function initExitDialog() {
   el.mdLabel = $('ex-l-md');
   el.busy = $('ex-busy');
   el.go = $('ex-go');
+  el.vmNote = $('exitdlg-vm');
+  el.vmRow = $('ex-vm-row');
+  el.vm = $('ex-vm');
   el.cancel = $('ex-cancel');
 
   onLangChange(applyTexts);
@@ -183,6 +188,8 @@ export async function initExitDialog() {
   // `UpdateAction`：對話框停在原地、顯示「正在請 Claude Code 更新 CLAUDE.md，請稍候…」、
   // 按鈕停用）。代理團隊的格不算——好幾個 agent 同時改同一份會互相覆蓋。
   let leaving = false;
+  /** 離開對話框打開時還在跑的虛擬主機名稱。 */
+  let runningVms = [];
   const leave = async () => {
     if (leaving) return;
     leaving = true;
@@ -200,6 +207,10 @@ export async function initExitDialog() {
       }
     }
     el.root.hidden = true;
+    // 使用者勾了「一併關掉虛擬主機」：交給獨立的 AwayVirtualPC 行程去關，不等（`vpc_stop_detached`）
+    if (!el.vmRow.hidden && el.vm.checked && runningVms.length) {
+      await invoke('vpc_stop_detached', { names: runningVms }).catch((e) => console.warn('[restore] 關虛擬主機失敗', e));
+    }
     invoke('exit_confirm', {
       restore: el.restore.checked,
       history: el.history.checked,
@@ -237,6 +248,18 @@ export async function initExitDialog() {
     }
     el.warn.hidden = live === 0;
     el.warn.textContent = live > 0 ? fmt('exit.connected', live) : '';
+    // 還有虛擬主機在跑（2.1.16）：提醒一下，離開不會關掉它們；要關就勾（預設不勾，使用者指定）
+    runningVms = [];
+    if (vpcSupported()) {
+      try {
+        runningVms = (await invoke('vpc_running')).map((v) => v.name);
+      } catch {
+        runningVms = []; // 沒有 AwayVirtualPC 之類：不提
+      }
+    }
+    el.vmNote.hidden = el.vmRow.hidden = runningVms.length === 0;
+    el.vmNote.textContent = runningVms.length ? fmt('exit.vmsRunning', runningVms.length, runningVms.join('、')) : '';
+    el.vm.checked = false;
     leaving = false;
     el.busy.hidden = true;
     el.go.disabled = el.cancel.disabled = false;

@@ -169,6 +169,9 @@ pub fn resolve(settings: &SettingsStore, backend: Backend) -> Option<CustomConn>
             pick_dir: false,
             hidden: hit.hidden,
             sandbox: hit.sandbox,
+            // 代理團隊的格不接 AwayVirtualPC（只有單獨開的 agent 分頁有這個選項）
+            vm: false,
+            vm_stop_after: false,
         });
     }
 

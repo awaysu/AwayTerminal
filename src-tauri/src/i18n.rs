@@ -342,6 +342,27 @@ static TABLE: &[(&str, &str, &str)] = &[
     ("font.tooLarge",         "下載的檔案超過 {0} MB，不像是字型，已中止",
                               "The download is larger than {0} MB and does not look like a font; aborted"),
 
+    // ---------------- AwayVirtualPC（vpc.rs）----------------
+    ("vpc.notFound", "找不到 AwayVirtualPC（另外下載的 VM 管理程式）。",
+        "AwayVirtualPC (the separately downloaded VM manager) was not found."),
+    ("vpc.badOutput", "看不懂 AwayVirtualPC 的回應：{0}",
+        "Could not understand the reply of AwayVirtualPC: {0}"),
+    ("vpc.pickExe", "指定 AwayVirtualPC.exe 的位置", "Locate AwayVirtualPC.exe"),
+    ("vpc.pickIso", "選擇安裝光碟（ISO）", "Choose the installation disc (ISO)"),
+    ("vpc.cancelled", "已取消", "Cancelled"),
+    ("vpc.timeout", "AwayVirtualPC 超過 {0} 秒沒有回應", "AwayVirtualPC did not answer within {0} seconds"),
+    ("vpc.unsupportedTool", "只有 Claude Code 和 Codex 可以在 AwayVirtualPC 執行",
+        "Only Claude Code and Codex can run in AwayVirtualPC"),
+    ("vpc.noTemplate", "還沒有裝好的虛擬主機（到「設定 → 虛擬主機」安裝）",
+        "No virtual machine is installed yet (install one in Settings → Virtual machines)"),
+    ("vpc.notAttached", "這次沒有接上 AwayVirtualPC：{0}", "Not attached to AwayVirtualPC this time: {0}"),
+    ("vpc.unknownTemplate", "沒有這種 VM：{0}", "Unknown VM type: {0}"),
+    ("vpc.needIso", "請先選安裝光碟（ISO）", "Choose the installation disc (ISO) first"),
+    ("vpc.busy", "這台 VM 正在安裝", "This VM is being installed"),
+    ("vpc.stoppedEarly", "安裝程式提前停止了（磁碟只寫了 {0} MB）：請確認光碟是不是這個系統的版本",
+        "The installer stopped early (only {0} MB written to the disk): check that the disc is for this system"),
+    ("vpc.tabNoVm", "這個分頁目前沒有執行中的 VM", "This tab has no running VM at the moment"),
+
     // ---------------- SSH（ssh/*.rs）----------------
     ("algo.kex",      "金鑰交換", "Key exchange"),
     ("algo.hostkey",  "主機金鑰", "Host key"),
