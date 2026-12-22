@@ -34,7 +34,11 @@
 //     或「那個 PID 已經不在了」的——安裝版或另一個 worktree 正在跑的 `--verify` 不會被刪。
 //
 // 用法：
-//   node scripts/dev-verify.mjs [分頁數=2] [逾時秒=600] [--release]
+//   node scripts/dev-verify.mjs [分頁數=2] [逾時秒=600] [--release | --isolated]
+//
+// `--isolated` ＝dev 用另一個識別碼跑（`src-tauri/verify.conf.json`）：**安裝版正在用、不能關**的時候用。
+// 識別碼相同時，單一執行個體會把參數轉給正在跑的安裝版、測試版馬上 exit 0——什麼都沒驗到。
+// 設定與診斷檔也跟著分開（`%LOCALAPPDATA%\com.awaysu.awayterminal.verify`）。
 //
 // `--release` ＝**不跑 dev，直接跑已經 build 好的 release exe**
 // （`src-tauri/target/release/AwayTerminal.exe --verify N`）。用途是確認 release 與 dev
@@ -51,6 +55,7 @@ import { join } from 'node:path';
 
 const args = process.argv.slice(2);
 const release = args.includes('--release');
+const isolated = !release && args.includes('--isolated');
 const positional = args.filter((a) => !a.startsWith('--'));
 const tabs = positional[0] || '2';
 const timeoutSec = Number(positional[1] || 600);
@@ -381,7 +386,7 @@ if (release && !existsSync(exe)) {
 spawnedAt = Date.now();
 const child = release
   ? spawn(exe, ['--verify', tabs], { stdio: ['ignore', 'pipe', 'pipe'], detached: !isWindows })
-  : spawn(process.execPath, [cli, 'dev', '--', '--', '--verify', tabs], {
+  : spawn(process.execPath, [cli, 'dev', ...(isolated ? ['--config', 'src-tauri/verify.conf.json'] : []), '--', '--', '--verify', tabs], {
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: !isWindows,
     });
@@ -475,7 +480,11 @@ child.on('exit', (code) => {
     for (const r of others) console.log(`[dev-verify]     PID ${r.pid}　啟動 ${r.started}　${r.path}`);
     console.log('[dev-verify]     確定要收的話自己下：taskkill /PID <pid> /T /F');
   }
+  if (!done && !timedOut) {
+    console.log('[dev-verify] ✗ 沒有看到收尾那一行就結束了＝**沒有驗到**。');
+    console.log('[dev-verify]   安裝版正在跑的話，單一執行個體會把參數轉給它：改用 --isolated。');
+  }
   // 是我們自己把樹收掉的（Windows taskkill／Unix SIGKILL 整組），子行程的 code 沒有意義：
   // 看到收尾行就依它的 PASS／FAIL 決定
-  process.exit(timedOut ? 124 : bootFailed ? 1 : done ? (doneOk ? 0 : 1) : (code ?? 1));
+  process.exit(timedOut ? 124 : bootFailed ? 1 : done ? (doneOk ? 0 : 1) : code || 1);
 });

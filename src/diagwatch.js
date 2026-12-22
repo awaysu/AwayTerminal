@@ -16,6 +16,7 @@
 //      哪一關沒動，就是卡在哪一關，直接寫出判斷。
 
 import { liveChannels } from './outchannel.js';
+import { atlasStats } from './atlasguard.js';
 
 const TICK_MS = 3000;
 const RESCUE_WAIT_MS = 1500;
@@ -141,6 +142,7 @@ export function collect(id, rust) {
     renderedAgo: r ? ago(r.rendered) : -1,
     shown,
     size,
+    atlas: term ? atlasStats(term) : null,
     visible: typeof document !== 'undefined' ? document.visibilityState : '?',
   };
 }
@@ -154,10 +156,12 @@ export function format(s) {
   const chan = c
     ? `recv=${c.recvBytes}/${c.received}包 next=${c.next} pending=${c.pending} skipped=${c.skipped} late=${c.late} errors=${c.errors} 轉換=${c.converted}包/${c.convertedBytes}bytes 距上次收到=${c.idleMs}ms`
     : '（已關閉或還沒建立）';
+  const a = s.atlas;
+  const atlas = a ? ` 字形快取=${a.pages}頁/${a.glyphs}字 合併=${a.merges} 清空=${a.resets}` : '';
   return (
     `後端 ${rust}｜channel ${chan}｜` +
     `xterm 交付=${s.toTerm} 佇列=${s.queue}段/${s.queueBytes}bytes guardErr=${s.guardErr} 解析=${s.parsedN}次(${s.parsedAgo}ms前) 繪製=${s.renderedN}次(${s.renderedAgo}ms前)｜` +
-    `畫面 視窗=${s.visible} pane顯示=${s.shown} 尺寸=${s.size} renderer=${rendererFn()}`
+    `畫面 視窗=${s.visible} pane顯示=${s.shown} 尺寸=${s.size} renderer=${rendererFn()}${atlas}`
   );
 }
 

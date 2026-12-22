@@ -42,9 +42,10 @@ const REACQUIRE_MS = 300;
  * @param {(msg: string) => void} [o.log]
  * @param {number} [o.max]  同時最多幾個 pane 用 WebGL
  * @param {Element} [o.root]  pane 的最外層容器（`#terminals`）；觀察到這一層為止
+ * @param {(addon: any) => void} [o.onAddon]  每次掛上新的 addon 之後呼叫（atlasguard.js 用）
  * @param {() => void} [o.onSwap]  看得見的 pane 換了繪製方式 → 呼叫端要重新 fit
  */
-export function createGlPool({ WebglAddon, log = () => {}, max = 12, root = document.body, onSwap = () => {} }) {
+export function createGlPool({ WebglAddon, log = () => {}, max = 12, root = document.body, onAddon = () => {}, onSwap = () => {} }) {
   /** @type {Map<any, any>} term → 狀態 */
   const panes = new Map();
   const watched = new WeakSet();
@@ -129,6 +130,11 @@ export function createGlPool({ WebglAddon, log = () => {}, max = 12, root = docu
     }
     everWorked = true;
     failStreak = 0;
+    try {
+      onAddon(addon);
+    } catch (e) {
+      log(`[glpool] pane ${st.id} onAddon 失敗：${e && e.message ? e.message : e}`);
+    }
     st.addon = addon;
     // WebGL renderer 的 canvas 沒有 class；另一張 `.xterm-link-layer` 是 2D 的
     st.canvas = st.term.element.querySelector('.xterm-screen canvas:not(.xterm-link-layer)');

@@ -23,6 +23,7 @@ import { loadAppFonts, fontReady } from './appfonts.js';
 import { createGlPool } from './glpool.js';
 import { keepScrollOnClear } from './scrollkeep.js';
 import { guardWrites, kickWrites } from './writeguard.js';
+import { guardAtlas } from './atlasguard.js';
 import { initDiagWatch, watchTerm, rescueSnapshot } from './diagwatch.js';
 import { liveChannels } from './outchannel.js';
 import { loadAdapter as loadImeAdapter, engineInfo } from './ime/detect.js';
@@ -79,6 +80,8 @@ function pool() {
       WebglAddon,
       log,
       root: document.getElementById('terminals') || document.body,
+      // 共用字形快取合併／清除後字變碎片的修正（2.1.17，細節在 atlasguard.js）
+      onAddon: (addon) => guardAtlas(addon, diag),
       onSwap: () => window.dispatchEvent(new Event('resize')),
     });
   }

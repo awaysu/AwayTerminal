@@ -102,6 +102,7 @@ AwayTerminal（https://github.com/awaysu/AwayTerminal ，C# WPF + WebView2 + xte
 - **連線輸出到前端不一定是 `ArrayBuffer`**（2026-12-03，2.1.14）：tauri 的 IPC `fetch` 失敗一次就整個視窗永久改走 `postMessage`，之後 >= 1024 bytes 的包會變成 **JSON 數字陣列**。`OutputChannel` 會轉回來；任何新的「只認 ArrayBuffer」判斷都要記得這件事。`--verify` 最後一段「IPC 退回 postMessage」守著（`VITE_VERIFY_ONLY=ipc node scripts/dev-verify.mjs 1` 只跑這段）。
 - **不要用 `window.confirm`／`alert`**（2.1.14）：tauri dialog plugin 把它們換成 async 版，`confirm()` 回傳 Promise（永遠真值）；xterm 的 OSC 8 預設處理就是這樣變成不問就開連結，已改用 `linkHandler`。
 - **`src/writeguard.js` 動到 xterm 的私有欄位**（2.1.12）：攔住 xterm 解析例外、避免輸出佇列永久停住。**升級 xterm 時跑 `node scripts/test-writeguard.mjs`**。
+- **`src/atlasguard.js` 動到 `@xterm/addon-webgl` 0.19.0 的私有欄位與 prototype**（2026-12-22，2.1.17）：同字型同配色的分頁共用一份字形快取，塞滿合併後字會變成別的字的碎片（位置都對、內容照常更新＝這個問題；完全不動才查輸出管線）。上游 #6042／#6043／#6055 只在 0.20 beta（要求 xterm 6.1 beta）。**升級 addon-webgl 時跑 `node scripts/test-atlasguard.mjs`**；0.20 正式版升上去後可整個拿掉。
 - 畫面卡住類問題先看 `%LOCALAPPDATA%\com.awaysu.awayterminal\diag.log`（2.1.12 起；2.1.13 加了每一關的計數與「重置」時的兩份快照判斷）。
 
 ## 風險 / 待驗證
