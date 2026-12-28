@@ -136,6 +136,8 @@ pub struct Tab {
     pub sandbox: Option<crate::sandbox::Sandbox>,
     /// 在 AwayVirtualPC 執行（2.1.16）：這個分頁的 agent 開的 VM 名稱前綴（`None`＝沒接 VM）。
     pub vm_prefix: Option<String>,
+    /// 使用者勾「虛擬電腦執行」時指定的現成 VM（`None`＝沒指定：agent 從範本複製或自己問）。
+    pub vm_name: Option<String>,
     /// 執行完關機：agent 做完就把這個分頁的 VM 關掉（右鍵切換，立即生效）。
     pub vm_stop_after: bool,
     /// 這個分頁是哪一條自訂連線開的（右鍵切換沙盒、重新啟動分頁要用）。
@@ -251,6 +253,8 @@ pub struct TabView {
     pub conn_sandbox: Option<bool>,
     /// 這個分頁有接上 AwayVirtualPC（右鍵「顯示VM」「開機VM」…只在這種分頁出現）。
     pub vm_prefix: Option<String>,
+    /// 這個分頁指定的現成 VM（tooltip 顯示）。
+    pub vm_name: Option<String>,
     pub vm_stop_after: bool,
     /// 這條自訂連線**設定上**的「在 AwayVirtualPC 執行」。`None`＝這條連線不是 Claude Code／
     /// Codex（不能接 VM，右鍵不顯示這一項）。
@@ -808,13 +812,18 @@ impl TabManager {
     }
 
     /// 這個分頁的沙盒配置。
-    /// 接了 AwayVirtualPC 的分頁：`(id, VM 前綴, 標題)`。
-    pub fn vm_prefixes(&self) -> Vec<(u32, String, String)> {
+    /// 接了 AwayVirtualPC 的分頁：`(id, VM 前綴, 標題, 指定的現成 VM)`。
+    pub fn vm_prefixes(&self) -> Vec<(u32, String, String, Option<String>)> {
         self.lock()
             .tabs
             .values()
-            .filter_map(|t| t.vm_prefix.clone().map(|p| (t.id, p, t.title.clone())))
+            .filter_map(|t| t.vm_prefix.clone().map(|p| (t.id, p, t.title.clone(), t.vm_name.clone())))
             .collect()
+    }
+
+    /// 這個分頁指定的現成 VM（沒指定、沒接虛擬電腦＝`None`）。
+    pub fn vm_name_of(&self, id: u32) -> Option<String> {
+        self.lock().tabs.get(&id).and_then(|t| t.vm_name.clone())
     }
 
     /// `(VM 前綴, 執行完關機)`；沒接 VM 的分頁＝`None`。
@@ -906,6 +915,7 @@ impl TabManager {
                     sandbox: t.sandbox.clone(),
                     conn_sandbox: conn_sandbox_of(t.conn_name.as_deref(), conns),
                     vm_prefix: t.vm_prefix.clone(),
+                    vm_name: t.vm_name.clone(),
                     vm_stop_after: t.vm_stop_after,
                     conn_vm: conn_vm_of(t.conn_name.as_deref(), conns),
                     conn_name: t.conn_name.clone(),
@@ -1137,6 +1147,7 @@ mod tests {
             reconnect_gen: 0,
             sandbox: None,
             vm_prefix: None,
+            vm_name: None,
             vm_stop_after: false,
             conn_name: None,
             model: String::new(),

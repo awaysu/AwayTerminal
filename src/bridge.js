@@ -431,6 +431,8 @@ export async function createSession(opts = {}) {
     restore: opts.restore === undefined ? null : opts.restore,
     // 這個分頁要不要接虛擬電腦（每個分頁各自勾；省略＝不接）
     vm: opts.vm === true,
+    // 指定用哪一台現成的 VM（分頁右鍵勾「虛擬電腦執行」時選的；沒選＝null）
+    vmName: opts.vm === true ? opts.vmName || null : null,
     onEvent,
   });
 

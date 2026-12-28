@@ -280,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "awayterminal"
-version = "2.1.17"
+version = "2.1.18"
 dependencies = [
  "awayterm-platform",
  "chrono",

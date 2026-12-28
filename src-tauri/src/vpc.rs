@@ -257,6 +257,23 @@ pub fn ready_templates(settings: &SettingsStore, vms: &[VmEntry]) -> Vec<&'stati
         .collect()
 }
 
+/// AwayVirtualPC 裡有沒有**不是 AwayTerminal 範本**的 VM（使用者自己的、或以前的分頁留下來的）。
+/// 沒裝完的範本不算：那種不能拿來用。
+pub fn has_own_vms(vms: &[VmEntry]) -> bool {
+    own_vms(vms).next().is_some()
+}
+
+/// 不是 AwayTerminal 範本的 VM。
+pub fn own_vms(vms: &[VmEntry]) -> impl Iterator<Item = &VmEntry> {
+    vms.iter().filter(|v| !TEMPLATES.iter().any(|t| t.vm == v.name))
+}
+
+/// 能不能勾「虛擬電腦執行」：有裝好的範本，**或** AwayVirtualPC 裡有現成的 VM
+/// （使用者 2026-12-28：不想裝範本、已經有 VM 的人也要能接上）。
+pub fn attachable(settings: &SettingsStore, vms: &[VmEntry]) -> bool {
+    !ready_templates(settings, vms).is_empty() || has_own_vms(vms)
+}
+
 // ------------------------------------------------------------------ 給 agent 的啟動參數
 
 /// 每個分頁一個 VM 名稱前綴，例如 `at-3f9a1c-`（AwayVirtualPC 的名稱只能有英數、`-`、`_`）。
@@ -269,7 +286,10 @@ pub fn new_prefix() -> String {
 }
 
 /// agent 要遵守的指示（英文：給模型看的）。
-pub fn instructions(prefix: &str, ready: &[&Template]) -> String {
+///
+/// 三種情況：`chosen`＝使用者勾的時候指定了一台現成的 VM（2026-12-28）→ 就用那一台；
+/// 沒指定但有範本 → 從範本複製臨時 VM（2.1.16 原本的做法）；兩者都沒有 → 用現成的 VM，哪一台問使用者。
+pub fn instructions(prefix: &str, ready: &[&Template], chosen: Option<&str>) -> String {
     let mut s = String::new();
     s.push_str("# Run programs in AwayVirtualPC virtual machines\n\n");
     s.push_str(
@@ -279,6 +299,39 @@ pub fn instructions(prefix: &str, ready: &[&Template]) -> String {
          runs for a long time), do it inside a virtual machine through the MCP server `awayvpc`, not \
          on this computer. Editing files and quick builds may stay on this computer.\n\n",
     );
+    if chosen.is_some() || ready.is_empty() {
+        // 用 AwayVirtualPC 裡現成的 VM（那是使用者的東西，不可以亂動）
+        match chosen {
+            Some(vm) => s.push_str(&format!(
+                "The user picked the virtual machine `{vm}` for this session. It already exists in \
+                 AwayVirtualPC and belongs to the user. Work only in `{vm}`.\n\n\
+                 Steps:\n\n\
+                 1. Call `vm_list` first. If `{vm}` is stopped, start it with `vm_start` without `show`.\n"
+            )),
+            None => s.push_str(
+                "AwayTerminal has no template VM installed, so work in a virtual machine that already \
+                 exists in AwayVirtualPC. Those VMs belong to the user.\n\n\
+                 Steps:\n\n\
+                 1. Call `vm_list` first. Use the VM the user named. If they named none and exactly one \
+                 fits the task, use it; otherwise ask the user which one to use. If it is stopped, start \
+                 it with `vm_start` without `show`.\n",
+            ),
+        }
+        s.push_str(&format!(
+            "\
+             2. Do not create, clone, delete or reconfigure a VM, and do not restore a snapshot, unless \
+             the user asks. If the user asks for a new VM, give it a name that starts with `{prefix}`, \
+             for example `{prefix}1`: AwayTerminal uses this prefix to show, start and shut down the \
+             VM of this tab.\n\
+             3. `guest_push` the files (host paths must be inside the project folder), run them with \
+             `guest_exec` or `guest_launch`, and look at the screen with `vm_screenshot`.\n\
+             4. When you are done, **leave the VM running** with the result on its screen, so the user \
+             can look at it. Do not call `vm_stop` unless the user asks.\n\n\
+             Do not open a VM window (`vm_show`, or `show` = true) unless the user asks for it. At most \
+             two VMs can run at the same time.\n"
+        ));
+        return s;
+    }
     s.push_str("Templates prepared by AwayTerminal. Never start, change or delete a template:\n\n");
     for t in ready {
         s.push_str(&format!("- `{}`: {} (`guest_exec` runs {})\n", t.vm, t.label, t.shell));
@@ -314,13 +367,18 @@ fn instructions_path(settings: &SettingsStore, prefix: &str) -> PathBuf {
 pub struct AgentLaunch {
     pub extra_args: String,
     pub prefix: String,
+    /// 使用者指定的現成 VM（`None`＝沒指定）。
+    pub vm_name: Option<String>,
 }
 
 /// 「在 AwayVirtualPC 執行」勾著的自訂連線：組 agent 的啟動參數。
 ///
 /// 做不到（不是 Claude Code／Codex、找不到 AwayVirtualPC、一台範本都沒裝好）就回 `Err(原因)`，
 /// 呼叫端照常開 agent、不接 VM——分頁開不了比沒有 VM 更糟。
-pub fn agent_launch(settings: &SettingsStore, conn: &CustomConn) -> Result<AgentLaunch, String> {
+///
+/// `chosen`＝使用者勾的時候指定的現成 VM：要真的在 AwayVirtualPC 裡，而且不是 AwayTerminal 的範本
+/// （範本不可以直接拿來跑，會弄髒之後每一台複製品）。
+pub fn agent_launch(settings: &SettingsStore, conn: &CustomConn, chosen: Option<&str>) -> Result<AgentLaunch, String> {
     use crate::agent::adapters::Backend;
     let backend = crate::agent::adapters::backend_of(conn)
         .filter(|b| matches!(b, Backend::ClaudeCode | Backend::Codex))
@@ -328,13 +386,20 @@ pub fn agent_launch(settings: &SettingsStore, conn: &CustomConn) -> Result<Agent
     let exe = find(settings).ok_or_else(|| t("vpc.notFound").to_string())?;
     let vms = list(&exe)?;
     let ready = ready_templates(settings, &vms);
-    if ready.is_empty() {
+    let chosen = chosen.map(str::trim).filter(|c| !c.is_empty());
+    if let Some(c) = chosen {
+        if !own_vms(&vms).any(|v| v.name == c) {
+            return Err(tf("vpc.unknownTemplate", &[c]));
+        }
+    }
+    // 沒有範本但有現成的 VM：照樣接上，指示改成「用現成的」（見 `instructions`）
+    if ready.is_empty() && !has_own_vms(&vms) {
         return Err(t("vpc.noTemplate").to_string());
     }
     let prefix = new_prefix();
     let dir = settings.dir().join("vpc");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let text = instructions(&prefix, &ready);
+    let text = instructions(&prefix, &ready, chosen);
     let md = instructions_path(settings, &prefix);
     std::fs::write(&md, &text).map_err(|e| e.to_string())?;
     // 路徑用正斜線：JSON、TOML 都不必跳脫，Windows 也認得
@@ -370,9 +435,15 @@ pub fn agent_launch(settings: &SettingsStore, conn: &CustomConn) -> Result<Agent
     println!(
         "[AwayTerminal] AwayVirtualPC：{} 接上 MCP，前綴 {prefix}，範本 {}",
         conn.name,
-        ready.iter().map(|t| t.vm).collect::<Vec<_>>().join("、")
+        if let Some(c) = chosen {
+            format!("（不用，使用者指定 {c}）")
+        } else if ready.is_empty() {
+            "（沒有，用現成的 VM）".to_string()
+        } else {
+            ready.iter().map(|t| t.vm).collect::<Vec<_>>().join("、")
+        }
     );
-    Ok(AgentLaunch { extra_args, prefix })
+    Ok(AgentLaunch { extra_args, prefix, vm_name: chosen.map(str::to_string) })
 }
 
 /// 這台 VM 是不是這個分頁的：名稱以**這個分頁的**前綴開頭。前綴固定是 `at-` + 6 碼 + `-`，
@@ -381,9 +452,14 @@ fn belongs_to(name: &str, prefix: &str) -> bool {
     !prefix.is_empty() && name.starts_with(prefix)
 }
 
-/// 這個分頁的 VM。
-fn vms_of(exe: &Path, prefix: &str) -> Result<Vec<VmEntry>, String> {
-    Ok(list(exe)?.into_iter().filter(|v| belongs_to(&v.name, prefix)).collect())
+/// 這台 VM 是不是這個分頁在用的：前綴對得上，或就是使用者為這個分頁指定的那一台現成 VM。
+fn used_by(name: &str, prefix: &str, chosen: Option<&str>) -> bool {
+    belongs_to(name, prefix) || chosen == Some(name)
+}
+
+/// 這個分頁的 VM（`chosen`＝使用者指定的現成 VM，見 [`used_by`]）。
+fn vms_of(exe: &Path, prefix: &str, chosen: Option<&str>) -> Result<Vec<VmEntry>, String> {
+    Ok(list(exe)?.into_iter().filter(|v| used_by(&v.name, prefix, chosen)).collect())
 }
 
 /// 收掉一台分頁的 VM 要下的指令：開著的關機（臨時 VM 關機後自己刪除），沒開過機的臨時 VM 直接刪；
@@ -406,7 +482,8 @@ pub fn cleanup_tab(settings: Arc<SettingsStore>, prefix: String) {
         // 這個分頁的指示檔用完了（每開一次 agent 一個檔，不刪會一直累積）
         let _ = std::fs::remove_file(instructions_path(&settings, &prefix));
         let Some(exe) = find(&settings) else { return };
-        let vms = match vms_of(&exe, &prefix) {
+        // 只收前綴對得上的（agent 開的）；使用者指定的現成 VM **不動**——那是使用者的，關分頁不該關它
+        let vms = match vms_of(&exe, &prefix, None) {
             Ok(v) => v,
             Err(e) => {
                 println!("[AwayTerminal] AwayVirtualPC：關分頁時列不出 VM：{e}");
@@ -713,6 +790,11 @@ pub async fn vpc_status(settings: tauri::State<'_, Arc<SettingsStore>>) -> Resul
         None => Vec::new(),
     };
     let ready = settings.get().vpc_ready;
+    let attachable = attachable(&settings, &vms);
+    let has_template = !ready_templates(&settings, &vms).is_empty();
+    let own: Vec<serde_json::Value> = own_vms(&vms)
+        .map(|v| serde_json::json!({ "name": v.name, "state": v.state }))
+        .collect();
     let snapshot: HashMap<String, Progress> = jobs()
         .lock()
         .map(|j| j.iter().map(|(k, v)| (k.clone(), v.progress.clone())).collect())
@@ -739,6 +821,11 @@ pub async fn vpc_status(settings: tauri::State<'_, Arc<SettingsStore>>) -> Resul
         "exe": exe.map(|p| p.to_string_lossy().to_string()),
         "downloadUrl": DOWNLOAD_URL,
         "templates": templates,
+        // 分頁右鍵「虛擬電腦執行」能不能勾（有裝好的範本或現成的 VM）
+        "attachable": attachable,
+        // 勾的時候讓使用者選：從範本複製（`hasTemplate`），或指定一台現成的 VM（`ownVms`）
+        "hasTemplate": has_template,
+        "ownVms": own,
     }))
 }
 
@@ -946,7 +1033,8 @@ pub fn on_tab_idle(app: &tauri::AppHandle, tabs: &crate::tabs::TabManager, id: u
             return;
         }
         let Some(exe) = find(&settings) else { return };
-        let Ok(vms) = vms_of(&exe, &prefix) else { return };
+        let chosen = tabs.vm_name_of(id);
+        let Ok(vms) = vms_of(&exe, &prefix, chosen.as_deref()) else { return };
         let names: Vec<String> = vms.into_iter().filter(|v| v.state != "stopped").map(|v| v.name).collect();
         if names.is_empty() {
             return;
@@ -995,11 +1083,13 @@ pub async fn vpc_start_tab(
     tabs_state: tauri::State<'_, Arc<crate::tabs::TabManager>>,
 ) -> Result<StartResult, String> {
     let prefix = tabs_state.vm_prefix_of(id).ok_or_else(|| t("vpc.tabNoVm").to_string())?;
+    let chosen = tabs_state.vm_name_of(id);
     let exe = find(&settings).ok_or_else(|| t("vpc.notFound").to_string())?;
     let settings = Arc::clone(&settings);
     tokio::task::spawn_blocking(move || {
         let all = list(&exe)?;
-        let mine: Vec<&VmEntry> = all.iter().filter(|v| belongs_to(&v.name, &prefix)).collect();
+        // 使用者指定了現成的 VM：就開那一台（不會走到下面的「從範本複製」）
+        let mine: Vec<&VmEntry> = all.iter().filter(|v| used_by(&v.name, &prefix, chosen.as_deref())).collect();
         let result = |action: &str, name: &str| StartResult {
             action: action.to_string(),
             name: name.to_string(),
@@ -1074,8 +1164,8 @@ pub async fn vpc_running(
         .map(|v| RunningVm {
             tab_title: owners
                 .iter()
-                .find(|(_, p, _)| v.name.starts_with(p.as_str()))
-                .map(|(_, _, title)| title.clone()),
+                .find(|(_, p, _, chosen)| used_by(&v.name, p, chosen.as_deref()))
+                .map(|(_, _, title, _)| title.clone()),
             template: TEMPLATES.iter().any(|t| t.vm == v.name),
             name: v.name,
             state: v.state,
@@ -1115,9 +1205,10 @@ pub async fn vpc_tab_running(
     tabs_state: tauri::State<'_, Arc<crate::tabs::TabManager>>,
 ) -> Result<Vec<String>, String> {
     let prefix = tabs_state.vm_prefix_of(id).ok_or_else(|| t("vpc.tabNoVm").to_string())?;
+    let chosen = tabs_state.vm_name_of(id);
     let exe = find(&settings).ok_or_else(|| t("vpc.notFound").to_string())?;
     tokio::task::spawn_blocking(move || {
-        Ok(vms_of(&exe, &prefix)?
+        Ok(vms_of(&exe, &prefix, chosen.as_deref())?
             .into_iter()
             .filter(|v| v.state != "stopped")
             .map(|v| v.name)
@@ -1137,9 +1228,10 @@ pub async fn vpc_show_tab(
     tabs_state: tauri::State<'_, Arc<crate::tabs::TabManager>>,
 ) -> Result<String, String> {
     let prefix = tabs_state.vm_prefix_of(id).ok_or_else(|| t("vpc.tabNoVm").to_string())?;
+    let chosen = tabs_state.vm_name_of(id);
     let exe = find(&settings).ok_or_else(|| t("vpc.notFound").to_string())?;
     tokio::task::spawn_blocking(move || {
-        let vms = vms_of(&exe, &prefix)?;
+        let vms = vms_of(&exe, &prefix, chosen.as_deref())?;
         // 開著的優先；都沒開就說沒有
         let vm = vms
             .iter()
@@ -1192,11 +1284,54 @@ mod tests {
     #[test]
     fn instructions_name_prefix_and_ready_templates_only() {
         let ready = [template("win10").unwrap()];
-        let s = instructions("at-123456-", &ready);
+        let s = instructions("at-123456-", &ready, None);
         assert!(s.contains("`at-123456-1`"));
         assert!(s.contains("awayterm-win10"));
         assert!(!s.contains("awayterm-ubuntu"));
         assert!(s.contains("temporary"));
+    }
+
+    /// 沒有範本時（使用者 2026-12-28）：用現成的 VM，不提範本、不叫它複製。
+    #[test]
+    fn without_templates_the_agent_uses_existing_vms() {
+        let s = instructions("at-123456-", &[], None);
+        assert!(s.contains("already exists in AwayVirtualPC"), "{s}");
+        assert!(s.contains("ask the user which one to use"));
+        assert!(s.contains("Do not create, clone, delete"));
+        assert!(s.contains("`at-123456-1`"));
+        assert!(s.contains("leave the VM running"));
+        assert!(!s.contains("awayterm-"));
+        assert!(!s.contains("Templates prepared"));
+    }
+
+    /// 使用者指定了一台現成的 VM：就算有範本也只用那一台。
+    #[test]
+    fn a_chosen_vm_is_the_only_one_the_agent_works_in() {
+        let s = instructions("at-123456-", &[template("win10").unwrap()], Some("at-5b9c71-dev"));
+        assert!(s.contains("Work only in `at-5b9c71-dev`"), "{s}");
+        assert!(s.contains("Do not create, clone, delete"));
+        assert!(s.contains("leave the VM running"));
+        assert!(!s.contains("awayterm-win10"));
+        assert!(!s.contains("ask the user which one to use"));
+    }
+
+    /// 指定的現成 VM 算這個分頁的（顯示、開機、關機選得到它），別的分頁碰不到。
+    #[test]
+    fn a_chosen_vm_is_used_by_its_tab_only() {
+        assert!(used_by("my-debian", "at-3f9a1c-", Some("my-debian")));
+        assert!(used_by("at-3f9a1c-1", "at-3f9a1c-", Some("my-debian")));
+        assert!(!used_by("my-debian", "at-81d20e-", None));
+        assert!(!used_by("my-debian-2", "at-3f9a1c-", Some("my-debian")));
+    }
+
+    #[test]
+    fn only_vms_that_are_not_templates_count_as_own() {
+        let vm = |n: &str| VmEntry { name: n.into(), state: "stopped".into(), temporary: false };
+        assert!(!has_own_vms(&[]));
+        // 沒裝完的範本不算現成的 VM
+        assert!(!has_own_vms(&[vm("awayterm-win10")]));
+        assert!(has_own_vms(&[vm("awayterm-win10"), vm("at-5b9c71-dev")]));
+        assert!(has_own_vms(&[vm("my-debian")]));
     }
 
     #[test]
@@ -1224,7 +1359,7 @@ mod tests {
 
     #[test]
     fn instructions_keep_the_vm_running() {
-        let s = instructions("at-123456-", &[template("win10").unwrap()]);
+        let s = instructions("at-123456-", &[template("win10").unwrap()], None);
         assert!(s.contains("leave the VM running"));
         assert!(s.contains("Call `vm_list` first"));
     }

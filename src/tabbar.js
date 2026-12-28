@@ -89,7 +89,8 @@ function tooltipFor(tab) {
     s += `\n${T['sb.tipOff']}`;
   }
   // 在 AwayVirtualPC 執行（2.1.16）：這個分頁的 agent 開的 VM 都叫 `<前綴>…`
-  if (tab.vmPrefix) s += `\n${fmt('vpc.tipOn', tab.vmPrefix)}`;
+  // 指定了現成的 VM 就顯示那一台的名字
+  if (tab.vmPrefix) s += `\n${tab.vmName ? fmt('vpc.tipVm', tab.vmName) : fmt('vpc.tipOn', tab.vmPrefix)}`;
   return s;
 }
 
@@ -716,12 +717,30 @@ async function toggleSandbox(id) {
  * 右鍵「虛擬電腦 ▸ 虛擬電腦執行」（2.1.16，`src-tauri/src/vpc.rs`）。**每個分頁各自勾**（使用者 2026-12-17）：
  * 新開的分頁一律不接；MCP 與指示是啟動 agent 時給的，所以切換＝問過之後用同一條連線重新啟動這個分頁
  * （放回原位）。不記在連線設定裡。
+ *
+ * AwayVirtualPC 裡有現成的 VM 時（使用者 2026-12-28）多問一步要用哪一台：從範本複製臨時的
+ * （有裝好的範本才有這一項），或指定一台現成的——不必為了接上先裝範本。
  */
 async function toggleVm(id) {
   const tab = state.tabs.find((t) => t.id === id);
   if (!tab || !tab.connName || tab.connVm === null || tab.connVm === undefined) return;
   const next = !tab.vmPrefix;
   if (!(await askYesNo(T['vpc.menu'], fmt(next ? 'vpc.askAttach' : 'vpc.askDetach', tab.title)))) return;
+  let vmName = null;
+  if (next) {
+    // 問不到（AwayVirtualPC 沒回應…）就照舊：不指定，後端會把原因用提示講出來
+    const st = await invoke('vpc_status').catch(() => null);
+    const own = (st && st.ownVms) || [];
+    if (own.length) {
+      const NEW = '*new'; // VM 名稱只能有英數、-、_，不會撞到
+      const stateText = (s) => (s === 'stopped' ? T['vpc.statusOff'] : T[`vpc.state.${s}`] || s);
+      const items = own.map((v) => ({ value: v.name, label: `${v.name}（${stateText(v.state)}）` }));
+      if (st.hasTemplate) items.unshift({ value: NEW, label: T['vpc.pickNew'] });
+      const pick = await askFromList(T['vpc.pickVm'], items);
+      if (!pick) return;
+      vmName = pick === NEW ? null : pick;
+    }
+  }
   const order = state.tabs.map((t) => t.id);
   const at = order.indexOf(id);
   await invoke('tab_close', { id });
@@ -732,6 +751,7 @@ async function toggleVm(id) {
       cwd: tab.workDir || null,
       model: tab.model || '',
       vm: next,
+      vmName,
     });
     if (at >= 0) {
       const ids = order.filter((x) => x !== id);
@@ -1099,7 +1119,8 @@ function installStripEvents() {
       el.menuSandbox.textContent = `${T['sb.menu']}${on ? ' ✓' : ''}`;
     }
     // 虛擬電腦（2.1.16）：只有 Claude Code／Codex 的分頁（`connVm` 不是 null）、只有 Windows。
-    // 勾勾＝這個分頁有接上（每個分頁各自勾）。一台範本都還沒裝好就灰掉（已經接上的仍可取消）
+    // 勾勾＝這個分頁有接上（每個分頁各自勾）。沒有裝好的範本、AwayVirtualPC 裡也沒有現成的 VM
+    // 就灰掉（已經接上的仍可取消）
     const vmConn = hasConn && vpcSupported() && tab.connVm !== null && tab.connVm !== undefined;
     el.menuVpc.hidden = !vmConn;
     if (vmConn) fillVpcMenu(tab);
@@ -1109,10 +1130,10 @@ function installStripEvents() {
       el.menuVm.classList.toggle('disabled', !on);
       el.menuVm.title = '';
       if (!on) {
-        // 範本有沒有裝好要問後端（設定裡的 vpcReady），選單先開、回來再更新
-        invoke('settings_get')
+        // 能不能接要問後端（它會去問 AwayVirtualPC 有哪些 VM），選單先開、回來再更新
+        invoke('vpc_status')
           .then((st) => {
-            const ready = (st.vpcReady || []).length > 0;
+            const ready = !!st.attachable;
             el.menuVm.classList.toggle('disabled', !ready);
             el.menuVm.title = ready ? '' : T['vpc.needTemplate'];
           })

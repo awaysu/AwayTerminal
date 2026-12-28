@@ -284,6 +284,9 @@ pub fn session_create(
     // `kind = "conn"`：這個分頁要不要接上虛擬電腦（2.1.16）。**每個分頁各自決定**（使用者 2026-12-17）：
     // 不記在連線設定裡，省略＝不接；分頁右鍵「虛擬電腦執行」會帶 `true` 重新啟動分頁。
     vm: Option<bool>,
+    // 接上虛擬電腦時指定用哪一台**現成的** VM（2026-12-28）；省略＝agent 從範本複製臨時的，
+    // 沒有範本就用現成的、哪一台由 agent 問使用者。
+    vm_name: Option<String>,
     on_event: Channel<InvokeResponseBody>,
     manager: State<'_, SessionManager>,
     tabs_state: State<'_, Arc<TabManager>>,
@@ -513,14 +516,16 @@ pub fn session_create(
     // ---- 在 AwayVirtualPC 執行（2.1.16，`vpc.rs`）：只有自訂連線（不含代理團隊的格）----
     // 做不到（找不到 AwayVirtualPC、沒有裝好的範本…）照常開 agent，只是不接 VM，原因印在分頁裡
     let mut vm_prefix = None;
+    let mut vm_chosen = None;
     let mut vm_extra = String::new();
     let mut vm_notice = None;
     if let (Some(c), None) = (&conn_def, &agent_slot) {
         if vm == Some(true) && crate::vpc::platform_supported() {
-            match crate::vpc::agent_launch(&settings, c) {
+            match crate::vpc::agent_launch(&settings, c, vm_name.as_deref()) {
                 Ok(l) => {
                     vm_extra = l.extra_args;
                     vm_prefix = Some(l.prefix);
+                    vm_chosen = l.vm_name;
                 }
                 Err(e) => {
                     println!("[AwayTerminal] AwayVirtualPC：{} 這次不接 VM：{e}", c.name);
@@ -759,6 +764,7 @@ pub fn session_create(
         sandbox: sandbox.clone(),
         vm_stop_after: false,
         vm_prefix,
+        vm_name: vm_chosen,
         conn_name: conn_def.as_ref().map(|c| c.name.clone()),
         model: conn_model,
         work_dir: base_dir,
@@ -936,6 +942,7 @@ fn create_remote(
         reconnect_gen: 0,
         sandbox: None, // 遠端連線沒有本機子行程可以隔離，不需要沙盒
         vm_prefix: None,
+        vm_name: None,
         vm_stop_after: false,
         conn_name: None,
         model: String::new(),
