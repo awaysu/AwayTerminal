@@ -103,12 +103,14 @@ function argsOf(st, index) {
       // 工作目錄直接用上次的（不跳資料夾選擇卡住啟動，同舊版）。
       // 沙盒是這條連線自己的設定，`session_create` 會重新準備一次：
       // worktree 還在就沿用，不在就重開一個。
+      // 虛擬電腦：上次使用者對這個分頁取消了就照樣不接；其餘照設定的預設（省略）
       return {
         kind: 'conn',
         conn: st.connName,
         cwd: st.dir || null,
         title,
         restore: index,
+        ...(st.vmOff ? { vm: false } : {}),
       };
     case 'agent':
       // 代理團隊走 `restoreAgentTeam()`（整組），不會經過這裡

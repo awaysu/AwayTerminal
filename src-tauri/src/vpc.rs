@@ -53,6 +53,11 @@ pub struct Template {
     pub expect_gb: u64,
     /// 給 agent 的說明：`guest_exec` 跑的是什麼。
     pub shell: &'static str,
+    /// 可以匯出成一個檔、在別台電腦匯入（2026-12-29，要 AwayVirtualPC 0.1.8）。只有 QEMU 的 VM：
+    /// Windows 11 走 Hyper-V（虛擬 TPM 綁在這台電腦上），Android 的系統映像是 Android SDK 的。
+    pub portable: bool,
+    /// 可以提供「下載現成的」（[`CATALOG_URL`]）。**Windows 一律不行**：裝好的 Windows 映像不能散布。
+    pub downloadable: bool,
 }
 
 pub const TEMPLATES: &[Template] = &[
@@ -64,6 +69,8 @@ pub const TEMPLATES: &[Template] = &[
         needs_iso: true,
         expect_gb: 14,
         shell: "PowerShell",
+        portable: false,
+        downloadable: false,
     },
     Template {
         key: "win10",
@@ -73,6 +80,8 @@ pub const TEMPLATES: &[Template] = &[
         needs_iso: true,
         expect_gb: 11,
         shell: "PowerShell",
+        portable: true,
+        downloadable: false,
     },
     Template {
         key: "ubuntu",
@@ -82,6 +91,8 @@ pub const TEMPLATES: &[Template] = &[
         needs_iso: true,
         expect_gb: 6,
         shell: "sh",
+        portable: true,
+        downloadable: true,
     },
     Template {
         key: "android",
@@ -91,6 +102,8 @@ pub const TEMPLATES: &[Template] = &[
         needs_iso: false,
         expect_gb: 0,
         shell: "adb shell",
+        portable: false,
+        downloadable: false,
     },
 ];
 
@@ -290,6 +303,28 @@ pub fn new_prefix() -> String {
 /// 三種情況：`chosen`＝使用者勾的時候指定了一台現成的 VM（2026-12-28）→ 就用那一台；
 /// 沒指定但有範本 → 從範本複製臨時 VM（2.1.16 原本的做法）；兩者都沒有 → 用現成的 VM，哪一台問使用者。
 pub fn instructions(prefix: &str, ready: &[&Template], chosen: Option<&str>) -> String {
+    instructions_for(prefix, ready, chosen, false)
+}
+
+/// 代理團隊（2026-12-29）：整組共用同一個前綴＝同一台 VM，所以多一段「VM 是大家的」。
+pub fn team_instructions(prefix: &str, ready: &[&Template]) -> String {
+    instructions_for(prefix, ready, None, true)
+}
+
+fn instructions_for(prefix: &str, ready: &[&Template], chosen: Option<&str>, team: bool) -> String {
+    let mut s = body(prefix, ready, chosen);
+    if team {
+        s.push_str(&format!(
+            "\nYou are one of several agents in a team, and the whole team shares the virtual machines \
+             whose names start with `{prefix}`. Use the VM a teammate already made instead of making \
+             another one, and never stop, delete or roll back a VM a teammate may be using: tell the \
+             team through the mailbox first.\n"
+        ));
+    }
+    s
+}
+
+fn body(prefix: &str, ready: &[&Template], chosen: Option<&str>) -> String {
     let mut s = String::new();
     s.push_str("# Run programs in AwayVirtualPC virtual machines\n\n");
     s.push_str(
@@ -371,22 +406,24 @@ pub struct AgentLaunch {
     pub vm_name: Option<String>,
 }
 
-/// 「在 AwayVirtualPC 執行」勾著的自訂連線：組 agent 的啟動參數。
-///
-/// 做不到（不是 Claude Code／Codex、找不到 AwayVirtualPC、一台範本都沒裝好）就回 `Err(原因)`，
-/// 呼叫端照常開 agent、不接 VM——分頁開不了比沒有 VM 更糟。
-///
-/// `chosen`＝使用者勾的時候指定的現成 VM：要真的在 AwayVirtualPC 裡，而且不是 AwayTerminal 的範本
-/// （範本不可以直接拿來跑，會弄髒之後每一台複製品）。
-pub fn agent_launch(settings: &SettingsStore, conn: &CustomConn, chosen: Option<&str>) -> Result<AgentLaunch, String> {
+/// 可以接上 VM 的 CLI（要能掛 MCP）：Claude Code、Codex。
+pub fn backend_supported(backend: crate::agent::adapters::Backend) -> bool {
     use crate::agent::adapters::Backend;
-    let backend = crate::agent::adapters::backend_of(conn)
-        .filter(|b| matches!(b, Backend::ClaudeCode | Backend::Codex))
-        .ok_or_else(|| t("vpc.unsupportedTool").to_string())?;
+    matches!(backend, Backend::ClaudeCode | Backend::Codex)
+}
+
+/// 接上 VM 的共同前半段（單一分頁與代理團隊共用）：找到 AwayVirtualPC、列出 VM、確認接得上。
+struct Probe {
+    exe: PathBuf,
+    ready: Vec<&'static Template>,
+}
+
+/// `chosen`＝使用者指定的現成 VM：要真的在 AwayVirtualPC 裡，而且不是 AwayTerminal 的範本
+/// （範本不可以直接拿來跑，會弄髒之後每一台複製品）。
+fn probe(settings: &SettingsStore, chosen: Option<&str>) -> Result<Probe, String> {
     let exe = find(settings).ok_or_else(|| t("vpc.notFound").to_string())?;
     let vms = list(&exe)?;
     let ready = ready_templates(settings, &vms);
-    let chosen = chosen.map(str::trim).filter(|c| !c.is_empty());
     if let Some(c) = chosen {
         if !own_vms(&vms).any(|v| v.name == c) {
             return Err(tf("vpc.unknownTemplate", &[c]));
@@ -396,41 +433,66 @@ pub fn agent_launch(settings: &SettingsStore, conn: &CustomConn, chosen: Option<
     if ready.is_empty() && !has_own_vms(&vms) {
         return Err(t("vpc.noTemplate").to_string());
     }
-    let prefix = new_prefix();
-    let dir = settings.dir().join("vpc");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let text = instructions(&prefix, &ready, chosen);
-    let md = instructions_path(settings, &prefix);
-    std::fs::write(&md, &text).map_err(|e| e.to_string())?;
+    Ok(Probe { exe, ready })
+}
+
+/// 掛上 AwayVirtualPC 的 MCP 伺服器要加的參數（不含指示）。
+fn mcp_args(
+    settings: &SettingsStore,
+    backend: crate::agent::adapters::Backend,
+    exe: &Path,
+) -> Result<String, String> {
+    use crate::agent::adapters::Backend;
     // 路徑用正斜線：JSON、TOML 都不必跳脫，Windows 也認得
     let exe_s = exe.to_string_lossy().replace('\\', "/");
-    let md_s = md.to_string_lossy().replace('\\', "/");
-    let extra_args = match backend {
+    match backend {
         Backend::ClaudeCode => {
             // 寫在 AwayTerminal 自己的資料夾，不動使用者專案裡的 `.mcp.json`
+            let dir = settings.dir().join("vpc");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let cfg = serde_json::json!({
                 "mcpServers": { MCP_NAME: { "command": exe_s, "args": ["mcp"] } }
             });
             let json = dir.join("mcp.json");
             std::fs::write(&json, serde_json::to_vec_pretty(&cfg).unwrap_or_default())
                 .map_err(|e| e.to_string())?;
-            format!(
-                " --mcp-config \"{}\" --append-system-prompt-file \"{md_s}\"",
-                json.to_string_lossy().replace('\\', "/")
-            )
+            Ok(format!(" --mcp-config \"{}\"", json.to_string_lossy().replace('\\', "/")))
         }
-        Backend::Codex => {
-            // Codex 沒有檔案版的附加指示（`agent/adapters.rs`）：帶一句短指引叫它先讀檔
-            let pointer = format!(
-                "Run and test programs only inside AwayVirtualPC virtual machines through the {MCP_NAME} \
-                 MCP server. Before you run any program, read {md_s} and follow it."
-            );
-            format!(
-                " -c \"mcp_servers.{MCP_NAME}.command='{exe_s}'\" -c \"mcp_servers.{MCP_NAME}.args=['mcp']\" \
-                 -c mcp_servers.{MCP_NAME}.tool_timeout_sec=600 -c \"developer_instructions='{pointer}'\""
-            )
-        }
-        _ => unreachable!(),
+        Backend::Codex => Ok(format!(
+            " -c \"mcp_servers.{MCP_NAME}.command='{exe_s}'\" -c \"mcp_servers.{MCP_NAME}.args=['mcp']\" \
+             -c mcp_servers.{MCP_NAME}.tool_timeout_sec=600"
+        )),
+        _ => Err(t("vpc.unsupportedTool").to_string()),
+    }
+}
+
+/// 「在 AwayVirtualPC 執行」勾著的自訂連線：組 agent 的啟動參數。
+///
+/// 做不到（不是 Claude Code／Codex、找不到 AwayVirtualPC、沒有範本也沒有現成的 VM）就回 `Err(原因)`，
+/// 呼叫端照常開 agent、不接 VM——分頁開不了比沒有 VM 更糟。
+pub fn agent_launch(settings: &SettingsStore, conn: &CustomConn, chosen: Option<&str>) -> Result<AgentLaunch, String> {
+    use crate::agent::adapters::Backend;
+    let backend = crate::agent::adapters::backend_of(conn)
+        .filter(|b| backend_supported(*b))
+        .ok_or_else(|| t("vpc.unsupportedTool").to_string())?;
+    let chosen = chosen.map(str::trim).filter(|c| !c.is_empty());
+    let Probe { exe, ready } = probe(settings, chosen)?;
+    let prefix = new_prefix();
+    let mcp = mcp_args(settings, backend, &exe)?;
+    let text = instructions(&prefix, &ready, chosen);
+    let md = instructions_path(settings, &prefix);
+    if let Some(dir) = md.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&md, &text).map_err(|e| e.to_string())?;
+    let md_s = md.to_string_lossy().replace('\\', "/");
+    let extra_args = match backend {
+        Backend::ClaudeCode => format!("{mcp} --append-system-prompt-file \"{md_s}\""),
+        // Codex 沒有檔案版的附加指示（`agent/adapters.rs`）：帶一句短指引叫它先讀檔
+        _ => format!(
+            "{mcp} -c \"developer_instructions='Run and test programs only inside AwayVirtualPC virtual \
+             machines through the {MCP_NAME} MCP server. Before you run any program, read {md_s} and follow it.'\""
+        ),
     };
     println!(
         "[AwayTerminal] AwayVirtualPC：{} 接上 MCP，前綴 {prefix}，範本 {}",
@@ -444,6 +506,51 @@ pub fn agent_launch(settings: &SettingsStore, conn: &CustomConn, chosen: Option<
         }
     );
     Ok(AgentLaunch { extra_args, prefix, vm_name: chosen.map(str::to_string) })
+}
+
+/// 代理團隊接上 VM（2026-12-29）：**整組共用一個前綴**（＝同一台 VM；一人一台太吃記憶體，
+/// AwayVirtualPC 的 MCP 也限制同時執行的台數）。指示不另外給檔案，而是接在每一格的角色檔後面
+/// （`roles::compose`）：Claude Code 的 `--append-system-prompt-file`、Codex 的
+/// `developer_instructions` 在團隊裡都已經被角色用掉，各只能給一次。
+#[derive(Debug, Clone, PartialEq)]
+pub struct TeamVm {
+    pub prefix: String,
+    /// 接在角色檔後面的指示。
+    pub text: String,
+    exe: PathBuf,
+}
+
+impl TeamVm {
+    /// 測試用（別的模組組不出私有欄位）。
+    #[cfg(test)]
+    pub fn for_test(prefix: &str) -> Self {
+        TeamVm {
+            prefix: prefix.to_string(),
+            text: team_instructions(prefix, &[]),
+            exe: PathBuf::from("AwayVirtualPC.exe"),
+        }
+    }
+
+    /// 這一格的 CLI 要加的 MCP 參數（不能接 VM 的 CLI 回 `None`）。
+    pub fn slot_args(&self, settings: &SettingsStore, backend: crate::agent::adapters::Backend) -> Option<String> {
+        if !backend_supported(backend) {
+            return None;
+        }
+        mcp_args(settings, backend, &self.exe)
+            .map_err(|e| println!("[AwayTerminal] AwayVirtualPC：代理團隊掛不上 MCP：{e}"))
+            .ok()
+    }
+}
+
+/// 準備代理團隊的 VM 設定。做不到就回 `Err(原因)`，團隊照常開、不接 VM。
+pub fn team_attach(settings: &SettingsStore) -> Result<TeamVm, String> {
+    if !platform_supported() {
+        return Err(t("vpc.notFound").to_string());
+    }
+    let Probe { exe, ready } = probe(settings, None)?;
+    let prefix = new_prefix();
+    let text = team_instructions(&prefix, &ready);
+    Ok(TeamVm { prefix, text, exe })
 }
 
 /// 這台 VM 是不是這個分頁的：名稱以**這個分頁的**前綴開頭。前綴固定是 `at-` + 6 碼 + `-`，
@@ -506,7 +613,9 @@ pub fn cleanup_tab(settings: Arc<SettingsStore>, prefix: String) {
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
     pub key: String,
-    /// `creating`／`installing`／`firstBoot`／`done`／`failed`／`cancelled`
+    /// 安裝：`creating`／`installing`／`firstBoot`／`done`／`failed`／`cancelled`。
+    /// 匯出：`exporting`／`exported`／`exportFailed`（範本還在，只是沒匯出成功）。
+    /// 匯入與下載：`downloading`／`importing`，結束同安裝（`done`／`failed`／`cancelled`）。
     pub phase: String,
     /// 0–100。AwayVirtualPC 不回報安裝進度：安裝中這段是拿磁碟大小估的。
     pub percent: u8,
@@ -532,7 +641,7 @@ fn job_running(key: &str) -> bool {
 }
 
 fn is_final(phase: &str) -> bool {
-    matches!(phase, "done" | "failed" | "cancelled")
+    matches!(phase, "done" | "failed" | "cancelled" | "exported" | "exportFailed")
 }
 
 fn cancelled(key: &str) -> bool {
@@ -760,6 +869,540 @@ fn install_job(
     }
 }
 
+// ------------------------------------------------------------------ 匯出／匯入／下載（2026-12-29）
+//
+// 裝好的範本可以包成一個檔（`AwayVirtualPC export`），換電腦或重灌後匯入（`import`），不必再跑一次
+// 安裝。Ubuntu 另外可以「下載現成的」：清單在 [`CATALOG_URL`]，下載完核對 SHA-256 再匯入。
+// **Windows 不提供下載**（裝好的 Windows 映像不能散布）；匯出給自己用沒有問題。
+
+/// 匯出檔的副檔名。
+pub const PACK_EXT: &str = "avpc";
+
+/// `export`／`import` 是 AwayVirtualPC 這一版才有的。
+const MIN_PACK_VERSION: (u32, u32, u32) = (0, 1, 8);
+
+/// 可下載的範本清單（放在 AwayTerminal 的 repo 裡，改清單不必發新版）。
+const CATALOG_URL: &str = "https://raw.githubusercontent.com/awaysu/AwayTerminal/main/vm-templates.json";
+
+fn version_text(v: (u32, u32, u32)) -> String {
+    format!("{}.{}.{}", v.0, v.1, v.2)
+}
+
+/// `AwayVirtualPC 0.1.7` → `(0, 1, 7)`。
+pub fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
+    let word = text.split_whitespace().find(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit()))?;
+    let mut it = word.split('.').map(|p| {
+        p.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<u32>().ok()
+    });
+    Some((it.next()??, it.next().flatten().unwrap_or(0), it.next().flatten().unwrap_or(0)))
+}
+
+/// 這個執行檔的版本。問一次就記住（路徑＋修改時間沒變就不再問）：設定頁和分頁右鍵都會用到。
+fn exe_version(exe: &Path) -> Option<(u32, u32, u32)> {
+    type Seen = (PathBuf, Option<std::time::SystemTime>, Option<(u32, u32, u32)>);
+    static CACHE: Mutex<Option<Seen>> = Mutex::new(None);
+    let mtime = std::fs::metadata(exe).and_then(|m| m.modified()).ok();
+    if let Ok(c) = CACHE.lock() {
+        if let Some((p, m, v)) = c.as_ref() {
+            if p == exe && *m == mtime {
+                return *v;
+            }
+        }
+    }
+    let mut cmd = Command::new(exe);
+    cmd.arg("--version").stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let v = cmd.output().ok().and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)));
+    if let Ok(mut c) = CACHE.lock() {
+        *c = Some((exe.to_path_buf(), mtime, v));
+    }
+    v
+}
+
+fn pack_supported(exe: &Path) -> Result<(), String> {
+    match exe_version(exe) {
+        Some(v) if v >= MIN_PACK_VERSION => Ok(()),
+        _ => Err(tf("vpc.needNewer", &[&version_text(MIN_PACK_VERSION)])),
+    }
+}
+
+/// 開一個背景工作（同一台範本同時只能有一個：安裝、匯出、匯入、下載都算）。
+fn begin_job(key: &str, phase: &str) -> Result<(), String> {
+    let mut j = jobs().lock().map_err(|e| e.to_string())?;
+    if j.get(key).is_some_and(|j| !is_final(&j.progress.phase)) {
+        return Err(t("vpc.busy").to_string());
+    }
+    j.insert(key.to_string(), new_job(key, phase));
+    Ok(())
+}
+
+/// 背景工作回報進度用的（更新 [`jobs`] 並送 `vpc-install` 事件）。
+struct Reporter {
+    app: tauri::AppHandle,
+    key: String,
+    started: Instant,
+}
+
+impl Reporter {
+    fn new(app: tauri::AppHandle, key: &str) -> Self {
+        Reporter { app, key: key.to_string(), started: Instant::now() }
+    }
+
+    fn report(&self, phase: &str, percent: u8, error: &str) {
+        let p = Progress {
+            key: self.key.clone(),
+            phase: phase.to_string(),
+            percent,
+            elapsed_secs: self.started.elapsed().as_secs(),
+            error: error.to_string(),
+        };
+        if let Ok(mut j) = jobs().lock() {
+            if let Some(job) = j.get_mut(&self.key) {
+                job.progress = p.clone();
+            }
+        }
+        let _ = self.app.emit("vpc-install", p);
+    }
+}
+
+/// 做到 `done` 佔全部的幾成（`part` 可能超過 `whole`：估的）。對應 `from`～`to`。
+pub fn scaled_percent(part: u64, whole: u64, from: u8, to: u8) -> u8 {
+    if whole == 0 {
+        return from;
+    }
+    let ratio = (part as f64 / whole as f64).min(1.0);
+    from + (ratio * f64::from(to.saturating_sub(from))) as u8
+}
+
+/// 跑一個要很久的 AwayVirtualPC 指令，同時每 2 秒用 `tick` 回報一次進度；按了取消就砍掉它。
+fn run_long(exe: &Path, args: &[&str], key: &str, tick: &dyn Fn()) -> Result<serde_json::Value, String> {
+    let last = std::cell::Cell::new(Instant::now() - Duration::from_secs(60));
+    run_json(exe, args, Duration::from_secs(6 * 3600), &|| {
+        if last.get().elapsed() >= Duration::from_secs(2) {
+            last.set(Instant::now());
+            tick();
+        }
+        cancelled(key)
+    })
+}
+
+/// 資料夾裡檔名以 `stem` 開頭的檔案（匯出中的暫存檔就在目的檔旁邊，名字以目的檔名開頭）。
+fn files_starting_with(dir: &Path, stem: &str) -> Vec<(PathBuf, u64)> {
+    std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with(stem))
+                .filter_map(|e| e.metadata().ok().filter(|m| m.is_file()).map(|m| (e.path(), m.len())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+async fn pick_save(app: &tauri::AppHandle, title: &str, name: &str) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title(title)
+        .set_file_name(name)
+        .add_filter("AwayVirtualPC", &[PACK_EXT])
+        .save_file(move |f| {
+            let _ = tx.send(f);
+        });
+    let picked = tokio::task::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| tf("err.filePickFailed", &[&e.to_string()]))?;
+    Ok(picked.map(|p| p.to_string()))
+}
+
+fn portable_template(key: &str) -> Result<Template, String> {
+    let tpl = *template(key).ok_or_else(|| tf("vpc.unknownTemplate", &[key]))?;
+    if !tpl.portable {
+        return Err(tf("vpc.notPortable", &[tpl.label]));
+    }
+    Ok(tpl)
+}
+
+/// 匯出一台裝好的範本（先選存檔位置；立刻回來，進度走 `vpc-install` 事件）。`None`＝使用者取消。
+/// `file`＝不跳存檔視窗、直接用這個路徑（`--verify` 用）。
+#[tauri::command]
+pub async fn vpc_export(
+    app: tauri::AppHandle,
+    key: String,
+    file: Option<String>,
+    settings: tauri::State<'_, Arc<SettingsStore>>,
+) -> Result<Option<String>, String> {
+    let tpl = portable_template(&key)?;
+    let exe = find(&settings).ok_or_else(|| t("vpc.notFound").to_string())?;
+    pack_supported(&exe)?;
+    if job_running(&key) {
+        return Err(t("vpc.busy").to_string());
+    }
+    let file = match file.filter(|f| !f.trim().is_empty()) {
+        Some(f) => f,
+        None => match pick_save(&app, &t("vpc.pickExport"), &format!("{}.{PACK_EXT}", tpl.vm)).await? {
+            Some(f) => f,
+            None => return Ok(None),
+        },
+    };
+    // 存檔視窗不一定會補副檔名
+    let file = if Path::new(&file).extension().is_some() { file } else { format!("{file}.{PACK_EXT}") };
+    begin_job(&key, "exporting")?;
+    println!("[AwayTerminal] AwayVirtualPC：匯出 {} → {file}", tpl.vm);
+    let out = file.clone();
+    std::thread::spawn(move || export_job(app, exe, tpl, PathBuf::from(out)));
+    Ok(Some(file))
+}
+
+fn export_job(app: tauri::AppHandle, exe: PathBuf, tpl: Template, file: PathBuf) {
+    let r = Reporter::new(app, tpl.key);
+    r.report("exporting", 1, "");
+    let parent = file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let stem = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    // 壓縮後大約是 VM 磁碟的一半（估的，只給進度條用）
+    let expect = vm_dir(&exe).map(|d| dir_bytes(&d.join(tpl.vm)) / 2).unwrap_or(0);
+    // 存檔視窗已經問過要不要覆蓋 → `--force`
+    let file_s = file.to_string_lossy().to_string();
+    let result = run_long(&exe, &["export", tpl.vm, &file_s, "--force"], tpl.key, &|| {
+        let written: u64 = files_starting_with(&parent, &stem).iter().map(|(_, n)| n).sum();
+        r.report("exporting", scaled_percent(written, expect, 2, 95), "");
+    });
+    match result {
+        Ok(_) => {
+            println!("[AwayTerminal] AwayVirtualPC：{} 匯出完成（{} 秒）", tpl.vm, r.started.elapsed().as_secs());
+            r.report("exported", 100, &file_s);
+        }
+        Err(e) => {
+            // 被取消時 AwayVirtualPC 來不及收：把它留在目的檔旁邊的暫存檔刪掉（目的檔本身不動——
+            // 匯出成功才會換上去，還在的話是使用者原本的檔）
+            if cancelled(tpl.key) {
+                for (p, _) in files_starting_with(&parent, &stem) {
+                    if p != file {
+                        let _ = std::fs::remove_file(p);
+                    }
+                }
+                // 目的路徑有非 ASCII 字時，qemu-img 的暫存檔改叫這個名字（AwayVirtualPC `pack.rs`）
+                let _ = std::fs::remove_file(parent.join("awayvpc-export.disk.part"));
+            }
+            println!("[AwayTerminal] AwayVirtualPC：{} 匯出失敗：{e}", tpl.vm);
+            r.report("exportFailed", 0, &e);
+        }
+    }
+}
+
+/// 匯入之後：確認匯進來的真的是這種系統（別把 Windows 10 的檔匯進 Ubuntu 那一格），再記成裝好。
+fn finish_import(settings: &SettingsStore, exe: &Path, tpl: &Template) -> Result<(), String> {
+    let v = run_json(exe, &["status", tpl.vm], Duration::from_secs(30), &|| false)?;
+    let guest = v
+        .get("config")
+        .and_then(|c| c.get("guest"))
+        .and_then(|g| g.as_str())
+        .unwrap_or("");
+    if guest != tpl.guest {
+        let _ = run_json(exe, &["delete", tpl.vm, "--yes"], Duration::from_secs(120), &|| false);
+        return Err(tf("vpc.wrongGuest", &[tpl.label]));
+    }
+    settings.update(|s| {
+        if !s.vpc_ready.iter().any(|k| k == tpl.key) {
+            s.vpc_ready.push(tpl.key.to_string());
+        }
+    });
+    Ok(())
+}
+
+/// 把一個匯出檔匯入成這台範本（`from`～`to`＝這一段在進度條上的範圍）。
+fn import_file(
+    r: &Reporter,
+    settings: &SettingsStore,
+    exe: &Path,
+    tpl: &Template,
+    file: &Path,
+    from: u8,
+) -> Result<(), String> {
+    r.report("importing", from, "");
+    let dir = vm_dir(exe).map(|d| d.join(tpl.vm)).unwrap_or_default();
+    // 解開後大約是檔案的兩倍（估的，只給進度條用）
+    let expect = std::fs::metadata(file).map(|m| m.len() * 2).unwrap_or(0);
+    let file_s = file.to_string_lossy().to_string();
+    let result = run_long(exe, &["import", &file_s, "--name", tpl.vm], tpl.key, &|| {
+        r.report("importing", scaled_percent(dir_bytes(&dir), expect, from, 97), "");
+    });
+    if let Err(e) = result {
+        // 被取消＝行程被砍掉，來不及收：把匯到一半的 VM 刪掉
+        if cancelled(tpl.key) {
+            let _ = run_json(exe, &["delete", tpl.vm, "--yes"], Duration::from_secs(120), &|| false);
+        }
+        return Err(e);
+    }
+    finish_import(settings, exe, tpl)
+}
+
+/// 匯入／下載的收尾（同安裝：`done`／`cancelled`／`failed`）。
+fn finish_job(r: &Reporter, tpl: &Template, what: &str, result: Result<(), String>) {
+    match result {
+        Ok(()) => {
+            println!("[AwayTerminal] AwayVirtualPC：{} {what}完成（{} 秒）", tpl.vm, r.started.elapsed().as_secs());
+            r.report("done", 100, "");
+        }
+        Err(e) if cancelled(tpl.key) => {
+            println!("[AwayTerminal] AwayVirtualPC：取消{what} {}（{e}）", tpl.vm);
+            r.report("cancelled", 0, "");
+        }
+        Err(e) => {
+            println!("[AwayTerminal] AwayVirtualPC：{what} {} 失敗：{e}", tpl.vm);
+            r.report("failed", 0, &e);
+        }
+    }
+}
+
+/// 這台範本現在可以匯入嗎：可攜、AwayVirtualPC 夠新、VM 還不存在。回執行檔路徑。
+fn importable(settings: &SettingsStore, tpl: &Template) -> Result<PathBuf, String> {
+    let exe = find(settings).ok_or_else(|| t("vpc.notFound").to_string())?;
+    pack_supported(&exe)?;
+    if list(&exe)?.iter().any(|v| v.name == tpl.vm) {
+        return Err(tf("vpc.alreadyThere", &[tpl.label]));
+    }
+    Ok(exe)
+}
+
+/// 從匯出檔匯入一台範本（先選檔；立刻回來，進度走 `vpc-install` 事件）。`None`＝使用者取消。
+/// `file`＝不跳選檔視窗、直接用這個檔（`--verify` 用）。
+#[tauri::command]
+pub async fn vpc_import(
+    app: tauri::AppHandle,
+    key: String,
+    file: Option<String>,
+    settings: tauri::State<'_, Arc<SettingsStore>>,
+) -> Result<Option<String>, String> {
+    let tpl = portable_template(&key)?;
+    if job_running(&key) {
+        return Err(t("vpc.busy").to_string());
+    }
+    let settings = Arc::clone(&settings);
+    let exe = {
+        let settings = Arc::clone(&settings);
+        tokio::task::spawn_blocking(move || importable(&settings, &tpl))
+            .await
+            .map_err(|e| e.to_string())??
+    };
+    let file = match file.filter(|f| !f.trim().is_empty()) {
+        Some(f) => f,
+        None => match pick_file(&app, &t("vpc.pickImport"), ("AwayVirtualPC", &[PACK_EXT])).await? {
+            Some(f) => f,
+            None => return Ok(None),
+        },
+    };
+    begin_job(&key, "importing")?;
+    println!("[AwayTerminal] AwayVirtualPC：匯入 {} ← {file}", tpl.vm);
+    let path = PathBuf::from(&file);
+    std::thread::spawn(move || {
+        let r = Reporter::new(app, tpl.key);
+        let result = import_file(&r, &settings, &exe, &tpl, &path, 2);
+        finish_job(&r, &tpl, "匯入", result);
+    });
+    Ok(Some(file))
+}
+
+/// [`CATALOG_URL`] 裡的一筆：某台範本現成的匯出檔。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Download {
+    pub key: String,
+    pub url: String,
+    pub sha256: String,
+    pub bytes: u64,
+    /// 裡面是什麼（例如 `Ubuntu 24.04 LTS`），顯示給使用者看。
+    pub label: String,
+}
+
+/// 解析下載清單。**只收得下的**：認得的範本、[`Template::downloadable`]（Windows 永遠不是）、
+/// `https://`、SHA-256 是 64 個十六進位字。其餘整筆丟掉——清單是網路上來的，不能照單全收。
+pub fn parse_catalog(text: &str) -> Vec<Download> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    let Some(list) = v.get("templates").and_then(|t| t.as_array()) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|e| {
+            let s = |k: &str| e.get(k).and_then(|x| x.as_str()).map(str::trim).unwrap_or("").to_string();
+            let d = Download {
+                key: s("key"),
+                url: s("url"),
+                sha256: s("sha256").to_ascii_lowercase(),
+                bytes: e.get("bytes").and_then(|b| b.as_u64()).unwrap_or(0),
+                label: s("label"),
+            };
+            let ok = template(&d.key).is_some_and(|t| t.downloadable && t.portable)
+                && d.url.starts_with("https://")
+                && d.sha256.len() == 64
+                && d.sha256.chars().all(|c| c.is_ascii_hexdigit())
+                && d.bytes > 0;
+            ok.then_some(d)
+        })
+        .collect()
+}
+
+fn http_agent() -> ureq::Agent {
+    // 檔案有好幾 GB：不設整體時限，只限連線與等回應的時間（卡住時使用者可以按取消）
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .user_agent(concat!("AwayTerminal/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
+/// 錯誤訊息裡不要有整串網址（同 `fontstore::describe`）。
+fn describe_http(e: &ureq::Error) -> String {
+    match e {
+        ureq::Error::StatusCode(code) => format!("HTTP {code}"),
+        other => other.to_string().split(':').next().unwrap_or("error").trim().to_string(),
+    }
+}
+
+/// 抓下載清單（十分鐘內問過就用上次的；抓不到＝空的，設定頁就不顯示「下載」）。
+fn catalog() -> Vec<Download> {
+    static CACHE: Mutex<Option<(Instant, Vec<Download>)>> = Mutex::new(None);
+    if let Ok(c) = CACHE.lock() {
+        if let Some((at, list)) = c.as_ref() {
+            if at.elapsed() < Duration::from_secs(600) {
+                return list.clone();
+            }
+        }
+    }
+    let text = http_agent()
+        .get(CATALOG_URL)
+        .call()
+        .map_err(|e| describe_http(&e))
+        .and_then(|r| r.into_body().read_to_string().map_err(|e| e.to_string()));
+    let list = match text {
+        Ok(t) => parse_catalog(&t),
+        Err(e) => {
+            println!("[AwayTerminal] AwayVirtualPC：抓不到可下載的範本清單：{e}");
+            return Vec::new(); // 不記住失敗：下次再試
+        }
+    };
+    if let Ok(mut c) = CACHE.lock() {
+        *c = Some((Instant::now(), list.clone()));
+    }
+    list
+}
+
+/// 設定頁：哪幾台範本有現成的可以下載。
+#[tauri::command]
+pub async fn vpc_catalog() -> Result<Vec<Download>, String> {
+    if !platform_supported() {
+        return Ok(Vec::new());
+    }
+    tokio::task::spawn_blocking(catalog).await.map_err(|e| e.to_string())
+}
+
+/// 下載的暫存檔放哪：AwayVirtualPC 放 VM 的那顆硬碟（檔案有好幾 GB，C 碟常常不夠），
+/// 但**不放在 VM 資料夾裡面**（裡面的每個資料夾都會被當成一台 VM）。
+fn download_dir(settings: &SettingsStore, exe: &Path) -> PathBuf {
+    vm_dir(exe)
+        .ok()
+        .and_then(|d| d.parent().map(|p| p.join("awayterminal-download")))
+        .unwrap_or_else(|| settings.dir().join("vpc").join("download"))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 下載到 `to`，邊下載邊算 SHA-256；對不上就刪掉。進度佔 2%～70%。
+fn download_to(r: &Reporter, d: &Download, to: &Path, key: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    let resp = http_agent().get(&d.url).call().map_err(|e| describe_http(&e))?;
+    let mut body = resp.into_body().into_reader();
+    let mut out = std::fs::File::create(to).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new();
+    let mut buf = vec![0u8; 1024 * 1024];
+    let mut got = 0u64;
+    let mut last = Instant::now();
+    loop {
+        if cancelled(key) {
+            return Err(t("vpc.cancelled").to_string());
+        }
+        let n = body.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        got += n as u64;
+        // 清單說多大就多大：多出來的不收（不讓一個壞掉的網址把硬碟寫滿）
+        if got > d.bytes {
+            return Err(t("vpc.badDownload").to_string());
+        }
+        hash.update(&buf[..n]);
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        if last.elapsed() >= Duration::from_secs(1) {
+            last = Instant::now();
+            r.report("downloading", scaled_percent(got, d.bytes, 2, 70), "");
+        }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    if got != d.bytes || hex(&hash.finalize()) != d.sha256 {
+        return Err(t("vpc.badDownload").to_string());
+    }
+    Ok(())
+}
+
+/// 下載現成的範本並匯入（立刻回來，進度走 `vpc-install` 事件）。
+#[tauri::command]
+pub async fn vpc_download(
+    app: tauri::AppHandle,
+    key: String,
+    settings: tauri::State<'_, Arc<SettingsStore>>,
+) -> Result<(), String> {
+    let tpl = portable_template(&key)?;
+    if !tpl.downloadable {
+        return Err(tf("vpc.notPortable", &[tpl.label]));
+    }
+    if job_running(&key) {
+        return Err(t("vpc.busy").to_string());
+    }
+    let settings = Arc::clone(&settings);
+    let (exe, entry) = {
+        let settings = Arc::clone(&settings);
+        let key = key.clone();
+        tokio::task::spawn_blocking(move || -> Result<_, String> {
+            let exe = importable(&settings, &tpl)?;
+            let entry = catalog()
+                .into_iter()
+                .find(|d| d.key == key)
+                .ok_or_else(|| tf("vpc.noDownload", &[tpl.label]))?;
+            Ok((exe, entry))
+        })
+        .await
+        .map_err(|e| e.to_string())??
+    };
+    begin_job(&key, "downloading")?;
+    println!("[AwayTerminal] AwayVirtualPC：下載 {}（{} MB）", tpl.vm, entry.bytes / 1024 / 1024);
+    std::thread::spawn(move || {
+        let r = Reporter::new(app, tpl.key);
+        r.report("downloading", 1, "");
+        let dir = download_dir(&settings, &exe);
+        // 固定檔名（不是每次一個新檔名）：上次沒下載完的會被這次蓋掉，不會越積越多
+        let file = dir.join(format!("{}.{PACK_EXT}", tpl.vm));
+        let result = std::fs::create_dir_all(&dir)
+            .map_err(|e| e.to_string())
+            .and_then(|()| download_to(&r, &entry, &file, tpl.key))
+            .and_then(|()| import_file(&r, &settings, &exe, &tpl, &file, 72));
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir(&dir); // 空了才刪得掉
+        finish_job(&r, &tpl, "下載", result);
+    });
+    Ok(())
+}
+
 // ------------------------------------------------------------------ tauri 指令
 
 /// 設定頁用：一台範本的狀態。
@@ -770,7 +1413,10 @@ pub struct TemplateView {
     pub vm: &'static str,
     pub label: &'static str,
     pub needs_iso: bool,
+    pub portable: bool,
+    pub downloadable: bool,
     /// `none`（沒有）／`ready`（裝好了）／`incomplete`（VM 在，但沒裝完）／`installing`
+    /// （安裝、匯出、匯入、下載中都算：看 `progress.phase`）
     pub state: &'static str,
     pub progress: Option<Progress>,
 }
@@ -789,6 +1435,7 @@ pub async fn vpc_status(settings: tauri::State<'_, Arc<SettingsStore>>) -> Resul
         }
         None => Vec::new(),
     };
+    let exe_path = exe.clone();
     let ready = settings.get().vpc_ready;
     let attachable = attachable(&settings, &vms);
     let has_template = !ready_templates(&settings, &vms).is_empty();
@@ -813,7 +1460,16 @@ pub async fn vpc_status(settings: tauri::State<'_, Arc<SettingsStore>>) -> Resul
             } else {
                 "none"
             };
-            TemplateView { key: t.key, vm: t.vm, label: t.label, needs_iso: t.needs_iso, state, progress }
+            TemplateView {
+                key: t.key,
+                vm: t.vm,
+                label: t.label,
+                needs_iso: t.needs_iso,
+                portable: t.portable,
+                downloadable: t.downloadable,
+                state,
+                progress,
+            }
         })
         .collect();
     Ok(serde_json::json!({
@@ -826,6 +1482,9 @@ pub async fn vpc_status(settings: tauri::State<'_, Arc<SettingsStore>>) -> Resul
         // 勾的時候讓使用者選：從範本複製（`hasTemplate`），或指定一台現成的 VM（`ownVms`）
         "hasTemplate": has_template,
         "ownVms": own,
+        // 匯出／匯入要 AwayVirtualPC 0.1.8 以上（`null`＝沒找到執行檔）
+        "packSupported": exe_path.as_deref().map(|e| pack_supported(e).is_ok()),
+        "packMinVersion": version_text(MIN_PACK_VERSION),
     }))
 }
 
@@ -1030,6 +1689,11 @@ pub fn on_tab_idle(app: &tauri::AppHandle, tabs: &crate::tabs::TabManager, id: u
         }
         if waiting_for_user(&tail.text()) {
             println!("[AwayTerminal] AwayVirtualPC：分頁 {id} 停在問使用者，先不關 VM");
+            return;
+        }
+        // 代理團隊整組共用同一台 VM：隊友還在忙就不關（他可能正在用）
+        if tabs.vm_prefix_peers(id, &prefix).iter().any(|peer| tabs.is_busy(*peer)) {
+            println!("[AwayTerminal] AwayVirtualPC：分頁 {id} 做完了，但同組還有人在忙，先不關 VM");
             return;
         }
         let Some(exe) = find(&settings) else { return };
@@ -1401,6 +2065,100 @@ mod tests {
         assert_eq!(install_percent(5 * 1024 * 1024 * 1024, 10), 47);
         assert_eq!(install_percent(50 * 1024 * 1024 * 1024, 10), 90);
         assert_eq!(install_percent(123, 0), 50);
+    }
+
+    /// 代理團隊：整組共用前綴，多一段「VM 是大家的」；單一分頁的指示沒有這一段。
+    #[test]
+    fn team_instructions_say_the_vm_is_shared() {
+        let ready = [template("ubuntu").unwrap()];
+        let team = team_instructions("at-123456-", &ready);
+        assert!(team.contains("the whole team shares"), "{team}");
+        assert!(team.contains("`at-123456-1`") && team.contains("awayterm-ubuntu"));
+        assert!(!instructions("at-123456-", &ready, None).contains("the whole team shares"));
+        // 沒有範本的團隊：用現成的 VM，同樣提醒是共用的
+        let own = team_instructions("at-123456-", &[]);
+        assert!(own.contains("already exists in AwayVirtualPC") && own.contains("the whole team shares"));
+    }
+
+    #[test]
+    fn only_clis_that_take_mcp_can_use_a_vm() {
+        use crate::agent::adapters::Backend;
+        assert!(backend_supported(Backend::ClaudeCode) && backend_supported(Backend::Codex));
+        for b in [Backend::OpenCode, Backend::Antigravity, Backend::Grok] {
+            assert!(!backend_supported(b));
+        }
+    }
+
+    #[test]
+    fn versions_parse_and_compare() {
+        assert_eq!(parse_version("AwayVirtualPC 0.1.7\n"), Some((0, 1, 7)));
+        assert_eq!(parse_version("AwayVirtualPC 0.1.8"), Some((0, 1, 8)));
+        assert_eq!(parse_version("1.2"), Some((1, 2, 0)));
+        assert_eq!(parse_version("AwayVirtualPC 0.2.0-rc1"), Some((0, 2, 0)));
+        assert_eq!(parse_version("no version here"), None);
+        assert!(parse_version("x 0.1.7").unwrap() < MIN_PACK_VERSION);
+        assert!(parse_version("x 0.1.10").unwrap() >= MIN_PACK_VERSION);
+    }
+
+    /// Windows 永遠不能「下載現成的」（裝好的 Windows 映像不能散布）；Hyper-V 與 Android 不能匯出。
+    #[test]
+    fn windows_is_never_downloadable() {
+        for t in TEMPLATES {
+            if t.guest.starts_with("windows") {
+                assert!(!t.downloadable, "{}", t.key);
+            }
+            assert!(!t.downloadable || t.portable, "{}", t.key);
+        }
+        assert!(template("win10").unwrap().portable);
+        assert!(!template("win11").unwrap().portable);
+        assert!(!template("android").unwrap().portable);
+        assert!(portable_template("win11").is_err() && portable_template("nope").is_err());
+    }
+
+    /// 下載清單是網路上來的：不認得的、Windows 的、不是 https 的、檢查碼不像樣的整筆丟掉。
+    #[test]
+    fn catalog_keeps_only_entries_it_can_trust() {
+        let sha = "a".repeat(64);
+        let text = serde_json::json!({ "version": 1, "templates": [
+            { "key": "ubuntu", "url": "https://example.com/u.avpc", "sha256": sha.to_uppercase(), "bytes": 5, "label": "Ubuntu 24.04" },
+            { "key": "win10", "url": "https://example.com/w.avpc", "sha256": sha, "bytes": 5 },
+            { "key": "ubuntu", "url": "http://example.com/u.avpc", "sha256": sha, "bytes": 5 },
+            { "key": "ubuntu", "url": "https://example.com/u.avpc", "sha256": "abc", "bytes": 5 },
+            { "key": "ubuntu", "url": "https://example.com/u.avpc", "sha256": sha, "bytes": 0 },
+            { "key": "debian", "url": "https://example.com/d.avpc", "sha256": sha, "bytes": 5 }
+        ]})
+        .to_string();
+        let list = parse_catalog(&text);
+        assert_eq!(list.len(), 1, "{list:?}");
+        assert_eq!(list[0].key, "ubuntu");
+        assert_eq!(list[0].sha256, sha);
+        assert_eq!(list[0].label, "Ubuntu 24.04");
+        assert!(parse_catalog("not json").is_empty());
+        assert!(parse_catalog("{}").is_empty());
+        // repo 裡那一份要讀得進來（空的也算）
+        let shipped = include_str!("../../vm-templates.json");
+        let v: serde_json::Value = serde_json::from_str(shipped).expect("vm-templates.json 不是 JSON");
+        let n = v["templates"].as_array().expect("templates 要是陣列").len();
+        assert_eq!(parse_catalog(shipped).len(), n, "清單裡有不會被接受的項目");
+    }
+
+    #[test]
+    fn progress_scales_into_its_range() {
+        assert_eq!(scaled_percent(0, 100, 2, 70), 2);
+        assert_eq!(scaled_percent(50, 100, 2, 70), 36);
+        assert_eq!(scaled_percent(500, 100, 2, 70), 70);
+        assert_eq!(scaled_percent(5, 0, 72, 97), 72);
+        assert_eq!(hex(&[0, 0xab, 0x0f]), "00ab0f");
+    }
+
+    #[test]
+    fn export_jobs_end_without_losing_the_template() {
+        for p in ["done", "failed", "cancelled", "exported", "exportFailed"] {
+            assert!(is_final(p), "{p}");
+        }
+        for p in ["creating", "installing", "firstBoot", "exporting", "importing", "downloading"] {
+            assert!(!is_final(p), "{p}");
+        }
     }
 
     #[test]

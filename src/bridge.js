@@ -429,8 +429,9 @@ export async function createSession(opts = {}) {
     model: opts.model || null,
     // 恢復分頁：要倒回第幾筆的畫面（`restore_list` 的索引）
     restore: opts.restore === undefined ? null : opts.restore,
-    // 這個分頁要不要接虛擬電腦（每個分頁各自勾；省略＝不接）
-    vm: opts.vm === true,
+    // 這個分頁要不要接虛擬電腦（每個分頁各自勾）。省略＝null＝照設定的預設（`vpcDefault`，預設開：
+    // 接得上就接、接不上不提示）；true／false＝使用者在分頁右鍵自己決定的
+    vm: typeof opts.vm === 'boolean' ? opts.vm : null,
     // 指定用哪一台現成的 VM（分頁右鍵勾「虛擬電腦執行」時選的；沒選＝null）
     vmName: opts.vm === true ? opts.vmName || null : null,
     onEvent,

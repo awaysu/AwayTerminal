@@ -244,6 +244,10 @@ pub struct Team {
     pub sandbox: bool,
     /// 這個團隊的沙盒配置（`None`＝沒開或準備失敗）。**一個團隊一個**，所有 agent 共用。
     pub sandbox_cfg: Option<crate::sandbox::Sandbox>,
+    /// 設定上要接虛擬電腦（2026-12-29；接不接得上看 [`Self::vm_cfg`]）。恢復分頁與我的最愛存這個。
+    pub vm: bool,
+    /// 這個團隊的虛擬電腦（`None`＝沒勾或接不上）。**整組共用一個 VM 前綴**（`vpc::TeamVm`）。
+    pub vm_cfg: Option<crate::vpc::TeamVm>,
     /// agent 實際的工作目錄＝信箱所在的地方（有沙盒＝worktree，否則＝[`Self::dir`]）。
     pub work_dir: String,
     /// 信箱監看（開組時建立、關組時丟掉）。
@@ -306,6 +310,8 @@ impl Team {
             delivery_seq: 0,
             sandbox: false,
             sandbox_cfg: None,
+            vm: false,
+            vm_cfg: None,
             bus: None,
             last_focused: None,
             suspend_relink: false,

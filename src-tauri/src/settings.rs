@@ -107,6 +107,9 @@ pub struct AppSettings {
     /// 正在安裝的範本（同上的 key）。AwayTerminal 在安裝途中被關掉的話，下次開啟接著監看
     ///（`vpc::resume_installs`）；VM 自己會繼續裝。
     pub vpc_installing: Vec<String>,
+    /// 新開的 Claude Code／Codex 分頁與新建的代理團隊**預設接上虛擬電腦**（使用者 2026-12-29）。
+    /// 接不上（沒裝 AwayVirtualPC、沒有範本也沒有現成的 VM）就安靜地照常開，不提示。
+    pub vpc_default: bool,
 
     // ---- SSH（舊版 KeepAliveMins / AutoReconnect）----
     /// 保持連線的間隔（分鐘），0＝關閉。舊版預設 10。
@@ -330,6 +333,7 @@ impl Default for AppSettings {
             vpc_path: String::new(),
             vpc_ready: Vec::new(),
             vpc_installing: Vec::new(),
+            vpc_default: true,
             keep_alive_mins: 10,
             auto_reconnect: false,
             ssh_weak_accepted: Vec::new(),

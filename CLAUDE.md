@@ -1,7 +1,7 @@
 # CLAUDE.md — AwayTerminal（2.x）
 
 AwayTerminal（https://github.com/awaysu/AwayTerminal ，C# WPF + WebView2 + xterm.js，僅 Windows）的**跨平台重寫版**。
-目前狀態（2026-12-28）：**已發佈 2.1.18**（Windows 安裝版／免安裝版、macOS DMG（已公證，Apple 新協議 12-02 已接受）、Linux .deb／.rpm）。版本變更見 `CHANGELOG.md`，發佈流程見 `docs/RELEASE.md`。
+目前狀態（2026-12-30）：**已發佈 2.1.19**（Windows 安裝版／免安裝版、macOS DMG（已公證，Apple 新協議 12-02 已接受）、Linux .deb／.rpm）。版本變更見 `CHANGELOG.md`，發佈流程見 `docs/RELEASE.md`。
 
 ## 目標
 1. **所有原本的功能都要有**，而且**行為相容**——舊版使用上沒有問題（尤其二次輸入文字、注音組字、Claude Code 多行貼上等已調好的行為），新版不可退步。
@@ -75,6 +75,13 @@ AwayTerminal（https://github.com/awaysu/AwayTerminal ，C# WPF + WebView2 + xte
   2. **行程與指令護欄**：每個分頁一個 Windows Job Object（kill-on-close，關一格收一格、整組關掉全收；代理團隊也是每格一個，2026-09-27 TASK-017 定案；mac/Linux 用 process group）；啟動時自動在沙盒工作區產生各工具的護欄設定——Claude Code `.claude/settings.local.json` 的 `PreToolUse` hook 拒絕 `taskkill /IM`、`Stop-Process -Name`、砍 repo 外路徑、`git push --force` 等；Codex 用 `--sandbox workspace-write`；Gemini CLI 用 `--sandbox`。
   3. **桌面隔離**（Windows Sandbox／Hyper-V VM／WSL2）：唯一真正保護桌面（焦點、視窗、行程）的做法，先寫成 `docs/AGENT-SANDBOX.md` 的選項，階段 4 再評估做成「在 VM 中開團隊」。
   - 前兩層是防呆不是防壞：agent 與使用者同一個 Windows 登入工作階段，繞路仍碰得到桌面；文件要明講。
+- **虛擬電腦（AwayVirtualPC）**（2.1.16 起；細節見 `docs/AGENT-SANDBOX.md` 第 3 層）。2026-12-29 使用者定案：
+  - **預設是開的**：新開的 Claude Code／Codex 分頁與新建的代理團隊，接得上就接（`settings.vpcDefault`）；接不上不提示。
+  - **代理團隊也有**：建團隊視窗的「虛擬電腦」，整組共用一台 VM，指示接在角色檔後面。
+  - **匯出／匯入**（Windows 10、Ubuntu；要 AwayVirtualPC 0.1.8 的 `export`／`import`）＋ **Ubuntu 可下載現成的**
+    （清單是 repo 根目錄的 `vm-templates.json`）。
+  - ⚠️ **裝好的 Windows 映像絕不放出來給人下載**（授權不允許散布）：`vpc::Template::downloadable` 對 Windows 一律
+    `false`。Android 不需要下載（系統映像由使用者的 Android SDK 提供）。
 - **介面語言八種**（2026-09-27 定案，取代舊版的中／英）：繁體中文（主）、English、简体中文（術語照大陸慣用）、日本語、한국어、Español、Deutsch、Français。缺字串退回 en 再退回 zh-TW；首次啟動依系統語言，對不到用 en；日期／log 時間戳格式不隨語言變。每個任務新增的字串都要補齊八語（`scripts/test-i18n.mjs`）。
 
 ## 階段計畫

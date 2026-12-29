@@ -40,6 +40,7 @@ pub struct PrefsPatch {
     pub log_append: Option<bool>,
     pub exit_restore_tabs: Option<bool>,
     pub sandbox_default: Option<bool>,
+    pub vpc_default: Option<bool>,
     /// 「開啟時可選模型」（2.0.3）。
     pub ask_model_on_open: Option<bool>,
     /// 模型清單「自動更新」與它的整點（2.0.7）。
@@ -159,6 +160,9 @@ pub fn settings_apply(
         }
         if let Some(b) = patch.exit_restore_tabs {
             s.exit_restore_tabs = b;
+        }
+        if let Some(b) = patch.vpc_default {
+            s.vpc_default = b;
         }
         if let Some(b) = patch.sandbox_default {
             s.sandbox_default = b;

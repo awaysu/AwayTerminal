@@ -546,6 +546,15 @@ pub fn compose(
     } else {
         runtime_context(team, me)
     });
+    // 虛擬電腦（2026-12-29）：指示接在角色檔後面——Claude Code 的 `--append-system-prompt-file`、
+    // Codex 的 `developer_instructions` 都已經給角色用了，各只能給一次（`vpc::TeamVm`）。
+    // 只有掛得上 MCP 的 CLI 才給：別家看到「用 awayvpc」也沒有那個工具。
+    if let Some(vm) = team.vm_cfg.as_ref().filter(|_| !lib.chat) {
+        if super::adapters::Backend::by_key(&me.backend).is_some_and(crate::vpc::backend_supported) {
+            out.push_str("\n\n---\n\n");
+            out.push_str(&vm.text);
+        }
+    }
 
     let dir = session_dir(lib, data_dir, team.number);
     std::fs::create_dir_all(&dir)?;
@@ -974,6 +983,25 @@ mod tests {
         assert!(text.contains("Agent ID: Agent-32"));
         // 成品資料夾照組號分開
         assert!(path.parent().unwrap().ends_with("3"));
+    }
+
+    /// 虛擬電腦（2026-12-29）：指示接在角色檔後面，而且只給掛得上 MCP 的 CLI；聊天室不給。
+    #[test]
+    fn vm_instructions_go_only_to_clis_that_can_use_them() {
+        let dir = temp_dir("compose-vm");
+        let mut team = team_of(3, "C:\\proj");
+        team.slots[1].backend = "opencode".to_string();
+        let read = |t: &Team, i: u32| std::fs::read_to_string(compose(&TEAM, &dir, t, i).unwrap()).unwrap();
+        assert!(!read(&team, 1).contains("awayvpc"));
+        team.vm_cfg = Some(crate::vpc::TeamVm::for_test("at-123456-"));
+        let claude = read(&team, 1);
+        assert!(claude.contains("MCP server `awayvpc`") && claude.contains("`at-123456-1`"), "{claude}");
+        assert!(claude.contains("the whole team shares"));
+        // 角色與執行期脈絡還在前面
+        assert!(claude.find("Runtime Context").unwrap() < claude.find("awayvpc").unwrap());
+        assert!(!read(&team, 2).contains("awayvpc"));
+        let chat = std::fs::read_to_string(compose(&CHAT, &dir, &team, 1).unwrap()).unwrap();
+        assert!(!chat.contains("awayvpc"));
     }
 
     /// `clear_session` 只清自己組號那一個資料夾。

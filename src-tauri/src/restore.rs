@@ -64,6 +64,8 @@ pub struct SavedTab {
     pub opened_ms: u64,
     /// `conn`／`agent`：啟動時選的模型（傳給 CLI 的 `--model`；空＝預設）。2.0.2 新增。
     pub model: String,
+    /// `conn`：使用者對這個分頁取消了「虛擬電腦執行」（新分頁預設接上，2026-12-29）。
+    pub vm_off: bool,
     /// `adb`：裝置序號（空＝只有一台時直接開的那種）。舊版 `SavedTab.AdbSerial`。
     pub adb_serial: String,
     /// `adb`：當初用的 `adb.exe` 路徑。舊版 `SavedTab.Path`——
@@ -96,6 +98,9 @@ pub struct SavedTab {
     /// 那一組開了沙盒。
     #[serde(default)]
     pub agent_sandbox: bool,
+    /// 那一組有接虛擬電腦（設定上勾了；當時接不接得上不管）。
+    #[serde(default)]
+    pub agent_vm: bool,
     /// 代理團隊還是 AI 聊天室（TASK-019）。
     #[serde(default)]
     pub agent_kind: crate::agent::team::GroupKind,

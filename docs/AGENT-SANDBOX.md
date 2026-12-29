@@ -184,6 +184,59 @@ mac／Linux：`#[cfg]` 已分開，之後用 process group（`setsid` + 關閉�
   （例如 Windows 10 那格放了 Windows 11 的光碟，QEMU 沒有 TPM，開機 40 秒就停）。選光碟時檔名看起來是
   別的系統也會先問一次。
 
+### 不必安裝：匯出／匯入／下載（2026-12-29，要 AwayVirtualPC 0.1.8）
+
+- **匯出**：裝好的 Windows 10、Ubuntu 範本可以包成一個 `.avpc` 檔（`AwayVirtualPC export <vm> <file> --force`：
+  每顆磁碟攤平並壓縮，加上設定與 UEFI 變數）。**匯入**：換電腦或重灌後選那個檔
+  （`import <file> --name awayterm-…`），匯完用 `status` 確認裡面真的是這種系統才記成裝好
+  （別把 Windows 10 的檔匯進 Ubuntu 那一格），不對就刪掉。
+- Windows 11（Hyper-V，虛擬 TPM 綁在這台電腦）與 Android（系統映像是 Android SDK 的）不能匯出：
+  `vpc::Template::portable`。AwayVirtualPC 比 0.1.8 舊時按鈕灰掉，提示要哪一版（`vpc_status` 的 `packSupported`）。
+- **下載現成的**：只有 `Template::downloadable` 的範本（目前只有 Ubuntu）。清單是 repo 根目錄的
+  `vm-templates.json`（程式抓 GitHub `main` 上的那一份，改清單不必發新版；抓不到或沒有那一台就不顯示「下載…」）：
+  ```json
+  { "version": 1, "templates": [
+    { "key": "ubuntu", "url": "https://…/awayterm-ubuntu.avpc", "sha256": "<64 個十六進位字>", "bytes": 1234567890, "label": "Ubuntu 24.04 LTS" }
+  ] }
+  ```
+  下載到 AwayVirtualPC 放 VM 的那顆硬碟（`<vm_dir 的上一層>/awayterminal-download/`，不放在 VM 資料夾裡），
+  大小與 SHA-256 都對才匯入，用完刪掉。清單是網路上來的：不認得的範本、不是 `https://`、檢查碼不像樣的整筆丟掉
+  （`vpc::parse_catalog`）。
+- ⚠️ **Windows 永遠不提供下載**（使用者 2026-12-29 選「自己匯出匯入＋Ubuntu／Android 可下載」）：裝好的 Windows
+  映像不能散布，`downloadable` 對 Windows 一律是 `false`，有單元測試守著；清單裡就算寫了 `win10` 也會被丟掉。
+  自己匯出自己匯入沒有問題。Android 不需要下載：它本來就不用安裝，系統映像由使用者的 Android SDK 提供。
+- 製作要上架的 Ubuntu 檔：在「設定 → 虛擬主機」裝好 Ubuntu → 匯出 → 上傳到放得下的地方 → 把網址、
+  `sha256sum`、位元組數填進 `vm-templates.json` 推上 `main`。注意：匯出檔裡有安裝時建立的帳號與密碼，
+  下載的人拿到的都一樣（VM 只在本機 NAT 後面、給 agent 測試用，可以接受；不要拿來當對外的機器）。
+- 進度與安裝共用 `vpc-install` 事件：`exporting → exported／exportFailed`（範本不受影響）、
+  `downloading → importing → done／failed／cancelled`。匯出、匯入的百分比是拿檔案大小估的
+  （匯出檔約磁碟的一半、解開約檔案的兩倍）。取消＝砍掉自己開的那個 AwayVirtualPC 行程，再把它留下的暫存檔
+  （`<file>.part`、`<file>.disk.part`）或匯到一半的 VM 刪掉。
+
+### 預設接上（2026-12-29）
+
+- 使用者 2026-12-29：**虛擬電腦預設是開的**。新開的 Claude Code／Codex 分頁（`session_create` 的 `vm` 省略）
+  照 `settings.vpcDefault`（預設 `true`）：接得上就接——有裝好的範本就叫 agent 複製臨時 VM；沒有範本但有現成的
+  VM 就叫它用現成的（哪一台不確定時問使用者）。
+- **接不上不提示**（只記在 log）：沒裝 AwayVirtualPC 的人不該每開一個分頁就看到一次提示。使用者自己在右鍵
+  勾的才把原因印在分頁裡。
+- 使用者對某個分頁取消了（`vm: false`）：記在分頁的 `vm_off`，重新啟動、切換沙盒、恢復分頁都照樣不接
+  （`SavedTab.vmOff`）。
+- 不想要預設：「設定 → 虛擬主機」取消「新開的 AI agent 分頁與代理團隊預設接上虛擬電腦」。
+
+### 代理團隊（2026-12-29）
+
+- 建立團隊的視窗多一個「虛擬電腦」（`TeamSetup.vm`；預設照 `vpcDefault`），同沙盒：建團隊時決定，之後不能改。
+  聊天室沒有（只討論、不執行程式）。恢復分頁（`agentVm`）與我的最愛都記著。
+- **整組共用一個前綴＝同一台 VM**（`vpc::TeamVm`）：一人一台太吃記憶體，AwayVirtualPC 的 MCP 也限制同時執行的台數。
+  指示多一段「VM 是整組的，不要關掉或刪掉隊友可能在用的」。
+- 指示**接在每一格的角色檔後面**（`roles::compose`），不另外給檔案：Claude Code 的
+  `--append-system-prompt-file`、Codex 的 `developer_instructions` 在團隊裡已經給角色用了，各只能給一次。
+  啟動參數只多掛 MCP 的那一段（`plan_slot`）。
+- 只有 Claude Code、Codex 的格接得上（要能掛 MCP）；OpenCode、Antigravity、Grok 的格照常、角色檔裡也不會有這一段。
+- 接上的格右鍵有「虛擬電腦 ▸」子選單，「虛擬電腦執行」只顯示勾勾、不能逐格切換。
+- 關分頁：**同組還有別的格接著同一個前綴就不收**，最後一格關掉才收；「執行完關機」也要等同組沒有人在忙才關。
+
 ### 分頁右鍵「在 AwayVirtualPC 執行」
 
 - 只在 Claude Code、Codex 的分頁出現；沒有裝好的範本、AwayVirtualPC 裡也沒有現成的 VM 時是灰的。
@@ -201,7 +254,8 @@ mac／Linux：`#[cfg]` 已分開，之後用 process group（`setsid` + 關閉�
   改設定或還原快照，做完不關機。
   - 指定的那一台算這個分頁的 VM：狀態、顯示、開機、關機、執行完關機都認得它。
   - **關分頁不會關它也不會刪它**（那是使用者的 VM；關分頁只收前綴對得上、agent 自己開的）。
-- 做不到（找不到 AwayVirtualPC、沒有範本也沒有現成的 VM…）就照常開 agent、不接 VM，原因用提示告訴使用者。
+- 做不到（找不到 AwayVirtualPC、沒有範本也沒有現成的 VM…）就照常開 agent、不接 VM；使用者自己勾的才用提示講原因，
+  只是套用預設的不提示。
 
 ### 執行中的虛擬主機、離開程式
 
@@ -217,7 +271,7 @@ mac／Linux：`#[cfg]` 已分開，之後用 process group（`setsid` + 關閉�
 | 項目 | 做什麼 |
 |---|---|
 | 狀態：… | 只顯示：未接上／關機／開機（VM 名稱），開選單時問 AwayVirtualPC |
-| 虛擬電腦執行 | **每個分頁各自勾**（使用者 2026-12-17）：新開的分頁一律不接；切換時問過就重新啟動這個分頁（放回原位）。不記在連線設定（`CustomConn.vm` 已不用）。沒有裝好的範本、也沒有現成的 VM 時灰掉；有現成的 VM 時先選要用哪一台 |
+| 虛擬電腦執行 | **每個分頁各自勾**（使用者 2026-12-17）：新開的分頁照設定的預設（2026-12-29 起預設接上，見上面「預設接上」）；切換時問過就重新啟動這個分頁（放回原位）。不記在連線設定（`CustomConn.vm` 已不用）。沒有裝好的範本、也沒有現成的 VM 時灰掉；有現成的 VM 時先選要用哪一台 |
 | 執行完關機 | 開關，預設關；只影響這個分頁，立即生效 |
 | 顯示虛擬電腦 | 打開 AwayVirtualPC 的視窗並選好這個分頁的 VM。**關掉那個視窗不影響 VM** |
 | 開機虛擬電腦 | 這個分頁有 VM（含指定的現成 VM）就開它；沒有就從範本複製一台臨時的（範本不只一台時先問），agent 之後沿用 |
@@ -240,6 +294,12 @@ mac／Linux：`#[cfg]` 已分開，之後用 process group（`setsid` + 關閉�
 `AWAYVPC_HOME=<暫存資料夾> VITE_VERIFY_ONLY=vpc VITE_VERIFY_CLAUDE=<claude.exe> node scripts/dev-verify.mjs 1 600`
 （AwayVirtualPC.exe 要在 PATH）：裝 Android 範本、開勾了 VM 的 Claude Code 分頁、打 `/mcp` 確認
 `awayvpc` 連上、收尾時移除範本。不會動到使用者的 VM（`AWAYVPC_HOME`）。
+
+匯出／匯入與預設接上（2026-12-29）是同一支的第 6 段，多給兩樣才會跑：`AWAYVPC_HOME` 裡事先建一台空的
+`awayterm-ubuntu`（`AwayVirtualPC create awayterm-ubuntu --guest linux --disk size=1`，不必開機），再設
+`VITE_VERIFY_PACK=<匯出檔要寫到哪裡>`。它會：匯出 → 移除 → 匯入（狀態變成裝好）→ 重複匯入被拒絕 →
+同一個檔匯進 Windows 10 那格被擋下且不留 VM → 不帶 `vm` 開的分頁自動接上、帶 `vm: false` 的不接 →
+下載清單拿得到。AwayVirtualPC 要 0.1.8 以上（PATH 上的那一份）。
 
 ### 其他做法（2.1.16 之前的評估，留作參考）
 

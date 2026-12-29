@@ -140,6 +140,10 @@ pub fn run() {
             vpc::vpc_show,
             vpc::vpc_iso_check,
             vpc::vpc_stop_detached,
+            vpc::vpc_export,
+            vpc::vpc_import,
+            vpc::vpc_download,
+            vpc::vpc_catalog,
             remotes::remote_saved_get,
             remotes::remote_saved_set,
             #[cfg(windows)]

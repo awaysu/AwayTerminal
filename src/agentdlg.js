@@ -255,6 +255,7 @@ function applyTexts() {
   $('ma-l-idle').textContent = T['ma.dlgIdleCheck'];
   $('ma-idle-hint').textContent = T['ma.dlgIdleHint'];
   $('ma-l-sandbox').textContent = T['ma.dlgSandbox'];
+  $('ma-l-vm').textContent = T['ma.dlgVm'];
   el.hint.textContent = T[chat ? 'chat.dlgHint' : 'ma.dlgHint'];
   el.restoreRoles.textContent = T['ma.dlgRestoreRoles'];
   el.openRoles.textContent = T['ma.dlgOpenRoles'];
@@ -301,6 +302,8 @@ export function initAgentDialog() {
   // 閒置檢查那一列有兩個元素（label ＋ 欄位），聊天室要整列隱藏
   el.idleRow = Array.from(document.querySelectorAll('#ma-opts [data-row="idle"]'));
   el.sandbox = $('ma-sandbox');
+  el.vm = $('ma-vm');
+  el.vmRow = $('ma-vm-row');
   el.slots = $('ma-slots');
   el.noBackend = $('ma-nobackend');
   el.hint = $('ma-hint');
@@ -389,6 +392,8 @@ function read() {
     maxMessages: kind === 'chat' ? 30 : Number(el.limit.value) || 0,
     idleCheckMinutes: kind === 'chat' ? 0 : Number(el.idle.value) || 0,
     sandbox: el.sandbox.checked,
+    // 虛擬電腦：只有代理團隊、只有 Windows（那一列隱藏時一律不接）
+    vm: !el.vmRow.hidden && el.vm.checked,
     kind,
     rounds: kind === 'chat' ? Number(el.limit.value) || 3 : 3,
   };
@@ -482,6 +487,11 @@ async function openDialog(dir, state, wantKind) {
   // 新開的團隊預設不開沙盒（2026-10-02 使用者改的，原本預設開）
   el.sandbox.checked = existing ? existing.sandbox : false;
   el.sandbox.disabled = !!existing;
+  // 虛擬電腦（2026-12-29）：整組的 Claude Code／Codex 共用一台 VM。同沙盒，建團隊時決定、之後不能改。
+  // 新開的團隊照設定的預設（「設定 → 虛擬主機」，預設開）；聊天室只討論不執行程式，不顯示
+  el.vmRow.hidden = kind === 'chat' || !opts.vmSupported;
+  el.vm.checked = existing ? !!existing.vm : !!opts.vmDefault;
+  el.vm.disabled = !!existing;
   el.ok.textContent = existing ? T['ma.dlgApply'] : T['ma.dlgOpen'];
 
   // 沒有裝任何一家 CLI＝不能開新團隊（舊版 `ma.dlgNoBackend` ＋ 停用「開啟」）。

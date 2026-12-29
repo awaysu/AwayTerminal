@@ -62,6 +62,7 @@ function fill(s) {
   el.logTs.checked = s.logTimestamp !== false;
   el.logAppend.checked = s.logAppend !== false;
   el.sandboxDefault.checked = !!s.sandboxDefault;
+  el.vpcDefault.checked = s.vpcDefault !== false;
   el.askModel.checked = !!s.askModelOnOpen;
   el.modelsAuto.checked = !!s.modelAutoRefresh;
   el.modelsHour.value = String(s.modelAutoRefreshHour || 3);
@@ -423,6 +424,7 @@ async function save(e) {
     logAppend: el.logAppend.checked,
     exitRestoreTabs: el.exitRestore.checked,
     sandboxDefault: el.sandboxDefault.checked,
+    vpcDefault: el.vpcDefault.checked,
     askModelOnOpen: el.askModel.checked,
     modelAutoRefresh: el.modelsAuto.checked,
     modelAutoRefreshHour: Number(el.modelsHour.value) || 3,
@@ -519,6 +521,7 @@ function applyTexts() {
   el.lLogAppend.textContent = T['settings.logAppend'];
   el.lSandbox.textContent = T['settings.groupSandbox'];
   el.lSandboxDefault.textContent = T['settings.sandboxDefault'];
+  $('vpc-l-default').textContent = T['settings.vpcDefault'];
   el.sandboxNote.textContent = T['settings.sandboxNote'];
   el.weakClear.textContent = T['settings.weakClear'];
   el.lMigrate.textContent = T['settings.groupMigrate'];
@@ -618,6 +621,7 @@ export function initSettings(injected) {
   el.lSandbox = $('st-l-sandbox');
   el.lSandboxDefault = $('st-l-sandboxdefault');
   el.sandboxDefault = $('st-sandboxdefault');
+  el.vpcDefault = $('vpc-default');
   el.sandboxNote = $('st-sandbox-note');
   el.weakClear = $('st-weak-clear');
   el.weakCount = $('st-weak-count');

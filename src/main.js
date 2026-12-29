@@ -972,6 +972,10 @@ async function verifyIpcFallback() {
  * 3. 勾了「在 AwayVirtualPC 執行」的 Claude Code 分頁：命令列帶 MCP 與指示、分頁有 VM 前綴
  * 4. 在那個分頁打 `/mcp`（不叫模型、不花額度）：看得到 awayvpc 而且連上了
  * 5. 「顯示 VM 畫面」：沒有開著的 VM 時說沒有
+ * 6. 匯出／匯入與預設接上（2026-12-29）：只在 `VITE_VERIFY_PACK`＝匯出檔要寫到哪裡、而且 `AWAYVPC_HOME`
+ *    裡事先有一台已關機的 `awayterm-ubuntu`（`AwayVirtualPC create awayterm-ubuntu --guest linux --disk size=1`，
+ *    空磁碟就夠）時才跑：匯出 → 移除 → 匯入（變成裝好）→ 同一個檔匯進 Windows 10 那格要被拒絕 →
+ *    不帶 `vm` 開分頁會自動接上、帶 `vm: false` 不接而且記成「使用者取消」→ 下載清單拿得到
  * 收尾：關分頁、刪測試連線、移除範本（`vpc_ready` 跟著清掉）
  */
 async function verifyVpc() {
@@ -979,6 +983,8 @@ async function verifyVpc() {
   const term = window.AwayTerm;
   const CONN = '__awayterm_verify_vpc';
   const ok = {};
+  /** 要全部通過的項目（第 6 段有跑才會加進來）。 */
+  const checks = ['status', 'install', 'args', 'prefix', 'mcp', 'start', 'running', 'show'];
   let tabId = null;
   try {
     const st0 = await invoke('vpc_status');
@@ -1082,6 +1088,77 @@ async function verifyVpc() {
     );
     ok.show = shown.startsWith('錯誤');
     lines.push(`[verify] 顯示 VM 畫面（沒有 VM 時）：${shown}`);
+
+    // 6. 匯出／匯入、預設接上
+    const pack = import.meta.env.VITE_VERIFY_PACK;
+    const st6 = await invoke('vpc_status');
+    const hasUbuntu = st6.templates.find((t) => t.key === 'ubuntu').state !== 'none';
+    if (!pack || !hasUbuntu) {
+      lines.push(`[verify] 匯出／匯入：略過（VITE_VERIFY_PACK=${pack || '-'}，awayterm-ubuntu ${hasUbuntu ? '在' : '不在'}）`);
+    } else {
+      /** 叫一個背景工作，等它的事件走到結束；回傳經過的階段。 */
+      const job = async (cmd, args) => {
+        const seen = [];
+        const off = await listen('vpc-install', (e) => e.payload.key === args.key && seen.push(e.payload));
+        const finals = ['done', 'failed', 'cancelled', 'exported', 'exportFailed'];
+        try {
+          await invoke(cmd, args);
+          for (let i = 0; i < 600 && !seen.some((p) => finals.includes(p.phase)); i++) await wait(500);
+        } catch (e) {
+          seen.push({ phase: 'rejected', error: String(e) });
+        }
+        off();
+        return seen;
+      };
+      const phases = (seen) => [...new Set(seen.map((p) => p.phase))].join('→');
+      const lastOf = (seen) => seen[seen.length - 1] || {};
+      const stateOf = async (key) => (await invoke('vpc_status')).templates.find((t) => t.key === key).state;
+
+      const ex = await job('vpc_export', { key: 'ubuntu', file: pack });
+      await invoke('vpc_remove', { key: 'ubuntu' });
+      const gone = await stateOf('ubuntu');
+      const im = await job('vpc_import', { key: 'ubuntu', file: pack });
+      const back = await stateOf('ubuntu');
+      const ready = (await invoke('settings_get')).vpcReady || [];
+      // 已經在了：再匯一次要被拒絕；Windows 10 那格匯進 Ubuntu 的檔：要被擋下而且不留 VM
+      const again = await job('vpc_import', { key: 'ubuntu', file: pack });
+      const wrong = await job('vpc_import', { key: 'win10', file: pack });
+      const win10 = await stateOf('win10');
+      ok.pack =
+        st6.packSupported === true &&
+        lastOf(ex).phase === 'exported' &&
+        gone === 'none' &&
+        lastOf(im).phase === 'done' &&
+        back === 'ready' &&
+        ready.includes('ubuntu') &&
+        lastOf(again).phase === 'rejected' &&
+        lastOf(wrong).phase === 'failed' &&
+        win10 === 'none';
+      lines.push(`[verify] 匯出：${phases(ex)}（${lastOf(ex).error || ''}）；移除後 ${gone}`);
+      lines.push(`[verify] 匯入：${phases(im)} ${lastOf(im).error || ''}；狀態 ${back}，vpcReady=${JSON.stringify(ready)}`);
+      lines.push(`[verify] 重複匯入：${lastOf(again).phase} ${lastOf(again).error || ''}`);
+      lines.push(`[verify] 匯進 Windows 10 那格：${phases(wrong)} ${lastOf(wrong).error || ''}；win10 狀態 ${win10}`);
+
+      // 預設接上：不帶 vm 也會接；帶 vm:false 不接，而且記成使用者取消
+      const auto = await createSession({ kind: 'conn', conn: CONN, cwd: probe.repoDir });
+      const off = await createSession({ kind: 'conn', conn: CONN, cwd: probe.repoDir, vm: false });
+      await wait(1000);
+      const tAuto = currentTabState().tabs.find((t) => t.id === auto.id);
+      const tOff = currentTabState().tabs.find((t) => t.id === off.id);
+      ok.auto =
+        !!(tAuto && tAuto.vmPrefix) && /--mcp-config/.test(auto.commandLine) && !auto.notice &&
+        !!tOff && !tOff.vmPrefix && tOff.vmOff === true && !/--mcp-config/.test(off.commandLine);
+      lines.push(
+        `[verify] 預設接上：不帶 vm → vmPrefix=${tAuto && tAuto.vmPrefix}；vm:false → vmPrefix=${tOff && tOff.vmPrefix} vmOff=${tOff && tOff.vmOff}`
+      );
+      await invoke('tab_close', { id: auto.id }).catch(() => {});
+      await invoke('tab_close', { id: off.id }).catch(() => {});
+
+      const cat = await invoke('vpc_catalog').then((l) => l, (e) => String(e));
+      ok.catalog = Array.isArray(cat);
+      lines.push(`[verify] 下載清單：${Array.isArray(cat) ? `${cat.length} 筆` : cat}`);
+      checks.push('pack', 'auto', 'catalog');
+    }
   } catch (e) {
     lines.push(`[verify] 例外：${e && e.stack ? e.stack : e}`);
   } finally {
@@ -1089,10 +1166,12 @@ async function verifyVpc() {
     await invoke('custom_delete', { name: CONN }).catch(() => {});
     await wait(500);
     await invoke('vpc_remove', { key: 'android' }).catch((e) => lines.push(`[verify] 移除範本失敗：${e}`));
+    // 第 6 段匯入的那一台（沒跑那一段、或已經不在就什麼都不做）
+    if (checks.includes('pack')) await invoke('vpc_remove', { key: 'ubuntu' }).catch(() => {});
     const st = await invoke('settings_get').catch(() => ({}));
     lines.push(`[verify] 收尾後 vpcReady=${JSON.stringify(st.vpcReady)}`);
   }
-  const pass = ['status', 'install', 'args', 'prefix', 'mcp', 'start', 'running', 'show'].every((k) => ok[k]);
+  const pass = checks.every((k) => ok[k]);
   lines.push(`[verify] 各項：${JSON.stringify(ok)}`);
   lines.push(`[verify] 在 AwayVirtualPC 執行：${pass ? 'PASS' : 'FAIL'}`);
   log(lines.join('\n'));

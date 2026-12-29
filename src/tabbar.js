@@ -652,7 +652,7 @@ async function restartTab(id) {
     const adb = await invoke('tab_adb', { id }).catch(() => null);
     if (adb) args = { kind: 'adb', adb: { path: adb.path || null, serial: adb.serial || null } };
   } else if (tab.connName) {
-    args = { kind: 'conn', conn: tab.connName, cwd: tab.workDir || null, model: tab.model || '' };
+    args = { kind: 'conn', conn: tab.connName, cwd: tab.workDir || null, model: tab.model || '', ...vmArgsOf(tab) };
   } else {
     const f = await invoke('fav_candidate', { id }).catch(() => null);
     if (f && f.kind === 'ssh' && f.ssh) args = { kind: 'ssh', ssh: f.ssh };
@@ -707,16 +707,26 @@ async function toggleSandbox(id) {
   await invoke('tab_close', { id });
   try {
     // 模型沿用這個分頁原本選的（只是切沙盒，不該再問一次）
-    await createSession({ kind: 'conn', conn, cwd, model: tab.model || '' });
+    await createSession({ kind: 'conn', conn, cwd, model: tab.model || '', ...vmArgsOf(tab) });
   } catch (e) {
     await showInfo(T['msg.connectFail'], String(e));
   }
 }
 
 /**
+ * 重新啟動分頁時虛擬電腦照原樣：接著的繼續接（同一台指定的 VM），使用者取消過的照樣不接，
+ * 其餘（當時接不上）交給設定的預設再試一次。
+ */
+function vmArgsOf(tab) {
+  if (tab.vmPrefix) return { vm: true, vmName: tab.vmName || null };
+  return tab.vmOff ? { vm: false } : {};
+}
+
+/**
  * 右鍵「虛擬電腦 ▸ 虛擬電腦執行」（2.1.16，`src-tauri/src/vpc.rs`）。**每個分頁各自勾**（使用者 2026-12-17）：
- * 新開的分頁一律不接；MCP 與指示是啟動 agent 時給的，所以切換＝問過之後用同一條連線重新啟動這個分頁
- * （放回原位）。不記在連線設定裡。
+ * 新開的分頁照設定的預設（「設定 → 虛擬主機」，預設開；使用者 2026-12-29），接得上就接。MCP 與指示是啟動
+ * agent 時給的，所以切換＝問過之後用同一條連線重新啟動這個分頁（放回原位）。不記在連線設定裡。
+ * 代理團隊的格不在這裡切換：那是建團隊時整組決定的。
  *
  * AwayVirtualPC 裡有現成的 VM 時（使用者 2026-12-28）多問一步要用哪一台：從範本複製臨時的
  * （有裝好的範本才有這一項），或指定一台現成的——不必為了接上先裝範本。
@@ -724,6 +734,7 @@ async function toggleSandbox(id) {
 async function toggleVm(id) {
   const tab = state.tabs.find((t) => t.id === id);
   if (!tab || !tab.connName || tab.connVm === null || tab.connVm === undefined) return;
+  if (teamOfTab(id)) return;
   const next = !tab.vmPrefix;
   if (!(await askYesNo(T['vpc.menu'], fmt(next ? 'vpc.askAttach' : 'vpc.askDetach', tab.title)))) return;
   let vmName = null;
@@ -1121,9 +1132,17 @@ function installStripEvents() {
     // 虛擬電腦（2.1.16）：只有 Claude Code／Codex 的分頁（`connVm` 不是 null）、只有 Windows。
     // 勾勾＝這個分頁有接上（每個分頁各自勾）。沒有裝好的範本、AwayVirtualPC 裡也沒有現成的 VM
     // 就灰掉（已經接上的仍可取消）
+    // 代理團隊的格（2026-12-29）：整組在建團隊時決定接不接，有接上的格才顯示這個子選單，
+    // 「虛擬電腦執行」只顯示勾勾、不能切換；其餘項目（顯示、開機、關機…）照常可用
+    const vmTeam = !!(tab && team && !isChat && vpcSupported() && tab.vmPrefix);
     const vmConn = hasConn && vpcSupported() && tab.connVm !== null && tab.connVm !== undefined;
-    el.menuVpc.hidden = !vmConn;
-    if (vmConn) fillVpcMenu(tab);
+    el.menuVpc.hidden = !(vmConn || vmTeam);
+    if (vmConn || vmTeam) fillVpcMenu(tab);
+    if (vmTeam) {
+      el.menuVm.textContent = `${T['vpc.menu']} ✓`;
+      el.menuVm.classList.add('disabled');
+      el.menuVm.title = T['vpc.teamFixed'];
+    }
     if (vmConn) {
       const on = !!tab.vmPrefix;
       el.menuVm.textContent = `${T['vpc.menu']}${on ? ' ✓' : ''}`;

@@ -527,6 +527,8 @@
         <span class="sd-row" data-row="idle"><select id="ma-idle"></select><span id="ma-idle-hint" class="sd-hint"></span></span>
       </div>
       <label class="sd-check"><input id="ma-sandbox" type="checkbox" /><span id="ma-l-sandbox"></span></label>
+      <!-- 虛擬電腦（2026-12-29）：整組的 Claude Code／Codex 接上 AwayVirtualPC、共用一台 VM。只有代理團隊、只有 Windows -->
+      <label class="sd-check" id="ma-vm-row"><input id="ma-vm" type="checkbox" /><span id="ma-l-vm"></span></label>
       <div id="ma-slots"></div>
       <div id="ma-nobackend" hidden></div>
       <div id="ma-hint" class="sd-hint"></div>
@@ -928,6 +930,9 @@
           <button id="vpc-download" type="button"></button>
         </div>
         <div id="vpc-list" class="vpc-list"></div>
+        <!-- 預設接上（2026-12-29）：新開的 Claude Code／Codex 分頁與新建的代理團隊，接得上就接。
+             這一項和其他設定一樣按「確定」才存（setdlg.js） -->
+        <label class="sd-check"><input id="vpc-default" type="checkbox" /><span id="vpc-l-default"></span></label>
         <div id="vpc-hint" class="sd-hint"></div>
         <div id="vpc-note" class="sd-hint"></div>
         <div class="sd-hint"><span id="vpc-l-dl"></span> <a id="vpc-dl-link" href="#"></a></div>

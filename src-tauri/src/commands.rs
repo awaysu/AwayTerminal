@@ -282,7 +282,8 @@ pub fn session_create(
     // 恢復分頁：要倒回哪一筆的畫面（`restore_list` 的索引）。
     restore: Option<usize>,
     // `kind = "conn"`：這個分頁要不要接上虛擬電腦（2.1.16）。**每個分頁各自決定**（使用者 2026-12-17）：
-    // 不記在連線設定裡，省略＝不接；分頁右鍵「虛擬電腦執行」會帶 `true` 重新啟動分頁。
+    // 不記在連線設定裡；分頁右鍵「虛擬電腦執行」會帶 `true`／`false` 重新啟動分頁。
+    // 省略＝照設定的預設（`vpc_default`，預設開；使用者 2026-12-29）：接得上就接，接不上不提示。
     vm: Option<bool>,
     // 接上虛擬電腦時指定用哪一台**現成的** VM（2026-12-28）；省略＝agent 從範本複製臨時的，
     // 沒有範本就用現成的、哪一台由 agent 問使用者。
@@ -513,24 +514,30 @@ pub fn session_create(
         }
     }
 
-    // ---- 在 AwayVirtualPC 執行（2.1.16，`vpc.rs`）：只有自訂連線（不含代理團隊的格）----
-    // 做不到（找不到 AwayVirtualPC、沒有裝好的範本…）照常開 agent，只是不接 VM，原因印在分頁裡
-    let mut vm_prefix = None;
+    // ---- 在 AwayVirtualPC 執行（2.1.16，`vpc.rs`）----
+    // 自訂連線：做不到（找不到 AwayVirtualPC、沒有範本也沒有現成的 VM…）照常開 agent，只是不接 VM。
+    // 使用者**自己勾的**才把原因印在分頁裡；只是套用預設（`vm` 省略）就安靜地不接——沒裝
+    // AwayVirtualPC 的人不該每開一個分頁就看到一次提示。
+    // 代理團隊的格：整組共用的前綴與 MCP 參數由 `plan_slot` 決定（`agent::Team::vm`）。
+    let mut vm_prefix = agent_slot.as_ref().and_then(|a| a.vm_prefix.clone());
     let mut vm_chosen = None;
     let mut vm_extra = String::new();
     let mut vm_notice = None;
+    let vm_off = vm == Some(false);
     if let (Some(c), None) = (&conn_def, &agent_slot) {
-        if vm == Some(true) && crate::vpc::platform_supported() {
+        let want = vm.unwrap_or_else(|| settings.get().vpc_default);
+        if want && crate::vpc::platform_supported() {
             match crate::vpc::agent_launch(&settings, c, vm_name.as_deref()) {
                 Ok(l) => {
                     vm_extra = l.extra_args;
                     vm_prefix = Some(l.prefix);
                     vm_chosen = l.vm_name;
                 }
-                Err(e) => {
+                Err(e) if vm == Some(true) => {
                     println!("[AwayTerminal] AwayVirtualPC：{} 這次不接 VM：{e}", c.name);
                     vm_notice = Some(tf("vpc.notAttached", &[&e]));
                 }
+                Err(e) => println!("[AwayTerminal] AwayVirtualPC：{} 預設要接 VM 但接不上：{e}", c.name),
             }
         }
     }
@@ -765,6 +772,7 @@ pub fn session_create(
         vm_stop_after: false,
         vm_prefix,
         vm_name: vm_chosen,
+        vm_off,
         conn_name: conn_def.as_ref().map(|c| c.name.clone()),
         model: conn_model,
         work_dir: base_dir,
@@ -943,6 +951,7 @@ fn create_remote(
         sandbox: None, // 遠端連線沒有本機子行程可以隔離，不需要沙盒
         vm_prefix: None,
         vm_name: None,
+        vm_off: false,
         vm_stop_after: false,
         conn_name: None,
         model: String::new(),
@@ -1097,8 +1106,11 @@ pub fn close_tab(app: &AppHandle, id: u32, manager: &SessionManager, tabs_state:
         parts.pump.stop();
     }
     // 在 AwayVirtualPC 執行的分頁：agent 開的 VM 一起收掉（背景，不擋關分頁；`vpc.rs`）
+    // 代理團隊整組共用一個前綴：最後一格關掉才收（隊友可能還在用那台 VM）
     if let Some(prefix) = tabs_state.vm_prefix_of(id) {
-        if let Some(settings) = app.try_state::<Arc<SettingsStore>>() {
+        if !tabs_state.vm_prefix_peers(id, &prefix).is_empty() {
+            println!("[AwayTerminal] AwayVirtualPC：分頁 {id} 關了，同組還有分頁在用 {prefix}，VM 先留著");
+        } else if let Some(settings) = app.try_state::<Arc<SettingsStore>>() {
             crate::vpc::cleanup_tab(Arc::clone(&settings), prefix);
         }
     }

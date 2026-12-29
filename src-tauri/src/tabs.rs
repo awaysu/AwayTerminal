@@ -140,6 +140,9 @@ pub struct Tab {
     pub vm_name: Option<String>,
     /// 執行完關機：agent 做完就把這個分頁的 VM 關掉（右鍵切換，立即生效）。
     pub vm_stop_after: bool,
+    /// 使用者對這個分頁**取消**了「虛擬電腦執行」（2026-12-29 起新分頁預設接上）：恢復分頁時
+    /// 要照樣不接，不可以又套回預設。
+    pub vm_off: bool,
     /// 這個分頁是哪一條自訂連線開的（右鍵切換沙盒、重新啟動分頁要用）。
     pub conn_name: Option<String>,
     /// 啟動時選的模型（傳給 CLI 的 `--model`；空＝預設）。恢復分頁與我的最愛要存。
@@ -256,6 +259,8 @@ pub struct TabView {
     /// 這個分頁指定的現成 VM（tooltip 顯示）。
     pub vm_name: Option<String>,
     pub vm_stop_after: bool,
+    /// 使用者對這個分頁取消了「虛擬電腦執行」（重新啟動分頁時要照樣不接）。
+    pub vm_off: bool,
     /// 這條自訂連線**設定上**的「在 AwayVirtualPC 執行」。`None`＝這條連線不是 Claude Code／
     /// Codex（不能接 VM，右鍵不顯示這一項）。
     pub conn_vm: Option<bool>,
@@ -715,6 +720,7 @@ impl TabManager {
                         conn_name: name.clone(),
                         dir: t.work_dir.clone(),
                         model: t.model.clone(),
+                        vm_off: t.vm_off,
                         ..base
                     },
                     None => continue, // 自訂指令：舊版也沒有重開資訊
@@ -842,6 +848,16 @@ impl TabManager {
         Some(())
     }
 
+    /// 和這個分頁共用同一個 VM 前綴的**其他**分頁（代理團隊整組共用一個；單一分頁＝空的）。
+    pub fn vm_prefix_peers(&self, id: u32, prefix: &str) -> Vec<u32> {
+        self.lock()
+            .tabs
+            .values()
+            .filter(|t| t.id != id && t.vm_prefix.as_deref() == Some(prefix))
+            .map(|t| t.id)
+            .collect()
+    }
+
     pub fn is_busy(&self, id: u32) -> bool {
         self.lock().tabs.get(&id).is_some_and(|t| t.busy)
     }
@@ -917,6 +933,7 @@ impl TabManager {
                     vm_prefix: t.vm_prefix.clone(),
                     vm_name: t.vm_name.clone(),
                     vm_stop_after: t.vm_stop_after,
+                    vm_off: t.vm_off,
                     conn_vm: conn_vm_of(t.conn_name.as_deref(), conns),
                     conn_name: t.conn_name.clone(),
                     model: t.model.clone(),
@@ -1148,6 +1165,7 @@ mod tests {
             sandbox: None,
             vm_prefix: None,
             vm_name: None,
+            vm_off: false,
             vm_stop_after: false,
             conn_name: None,
             model: String::new(),

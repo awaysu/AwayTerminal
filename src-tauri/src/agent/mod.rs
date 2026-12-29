@@ -134,6 +134,10 @@ pub struct TeamSetup {
     /// **沙盒模式**（新增，`CLAUDE.md`「新增功能」一節；**預設關**，2026-10-02 使用者改的）。
     #[serde(default)]
     pub sandbox: bool,
+    /// **虛擬電腦**（2026-12-29）：整組的 Claude Code／Codex 接上 AwayVirtualPC，共用同一台 VM。
+    /// 省略（舊的「我的最愛」）＝照設定的預設（`vpc_default`）。聊天室不看它。
+    #[serde(default)]
+    pub vm: Option<bool>,
     /// 這一組是代理團隊還是 AI 聊天室（省略＝代理團隊）。
     #[serde(default)]
     pub kind: team::GroupKind,
@@ -421,6 +425,8 @@ pub struct LaunchedSlot {
     pub via_ps: bool,
     /// 這一格用的模型（空＝預設）。記在分頁上，恢復分頁與我的最愛要存。
     pub model: String,
+    /// 這一格接上的虛擬電腦前綴（整組共用；這家 CLI 不能接或團隊沒接＝`None`）。
+    pub vm_prefix: Option<String>,
 }
 
 /// 查一格的啟動方式。找不到 CLI 就回錯誤（呼叫端會 `agent_slot_failed`）。
@@ -490,9 +496,18 @@ pub fn plan_slot(
     let via_ps = conn.via_powershell
         || conn.path.to_ascii_lowercase().ends_with(".cmd")
         || conn.path.to_ascii_lowercase().ends_with(".bat");
+    // 虛擬電腦：掛上 AwayVirtualPC 的 MCP（指示已經在角色檔裡，`roles::compose`）
+    let vm_extra = team.vm_cfg.as_ref().and_then(|vm| vm.slot_args(settings, backend));
     Ok(LaunchedSlot {
         agent_id: slot.agent_id(),
-        extra_args: format!("{}{model_extra}{sb_extra}", launch.extra_args),
+        vm_prefix: vm_extra
+            .as_ref()
+            .and_then(|_| team.vm_cfg.as_ref().map(|vm| vm.prefix.clone())),
+        extra_args: format!(
+            "{}{model_extra}{sb_extra}{}",
+            launch.extra_args,
+            vm_extra.as_deref().unwrap_or("")
+        ),
         model: if model_extra.is_empty() { String::new() } else { model },
         dir: team.dir.clone(),
         work_dir: team.work_dir.clone(),
@@ -571,6 +586,10 @@ pub struct SetupOptions {
     pub host_role: String,
     /// 已經開了幾組（9 組滿了前端要擋）。
     pub open_teams: u32,
+    /// 這個平台有沒有虛擬電腦（AwayVirtualPC）整合：沒有就不顯示那個勾選。
+    pub vm_supported: bool,
+    /// 新開的團隊「虛擬電腦」預設要不要勾（`settings.vpc_default`）。
+    pub vm_default: bool,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -621,6 +640,8 @@ pub fn agent_setup_options(
         default_max_messages: team::DEFAULT_MAX_MESSAGES,
         default_idle_check: team::DEFAULT_IDLE_CHECK_MINUTES,
         open_teams: teams.lock().len() as u32,
+        vm_supported: crate::vpc::platform_supported(),
+        vm_default: settings.get().vpc_default,
     }
 }
 
@@ -815,6 +836,21 @@ pub fn create_team(
                     );
                 }
             }
+        }
+    }
+
+    // ---- 虛擬電腦：**一個團隊一個前綴**（整組共用同一台 VM）。接不上就照常開，不擋 ----
+    t.vm = !is_chat && setup.vm.unwrap_or_else(|| settings.get().vpc_default);
+    let can_use_vm = t.slots.iter().filter(|s| s.enabled).any(|s| {
+        adapters::Backend::by_key(&s.backend).is_some_and(crate::vpc::backend_supported)
+    });
+    if t.vm && can_use_vm {
+        match crate::vpc::team_attach(settings) {
+            Ok(vm) => {
+                println!("[AwayTerminal] 代理團隊 {number} 接上 AwayVirtualPC，前綴 {}", vm.prefix);
+                t.vm_cfg = Some(vm);
+            }
+            Err(e) => println!("[AwayTerminal] 代理團隊 {number} 這次不接 VM：{e}"),
         }
     }
 
@@ -1497,6 +1533,8 @@ pub struct TeamSetupState {
     pub max_messages: u32,
     pub idle_check_minutes: u32,
     pub sandbox: bool,
+    /// 設定上勾了虛擬電腦（建組時決定，之後不能改；同沙盒）。
+    pub vm: bool,
     pub slots: Vec<SlotState>,
 }
 
@@ -1532,6 +1570,7 @@ pub fn agent_team_state(
         max_messages: t.max_messages,
         idle_check_minutes: t.idle_check_minutes,
         sandbox: t.sandbox_cfg.is_some(),
+        vm: t.vm,
         slots: t
             .slots
             .iter()
@@ -1578,6 +1617,7 @@ pub fn favorite_setup(teams: &TeamManager, tab: u32) -> Option<(String, TeamSetu
         max_messages: t.max_messages,
         idle_check_minutes: t.idle_check_minutes,
         sandbox: t.sandbox_cfg.is_some(),
+        vm: Some(t.vm),
         kind: t.kind,
         rounds: t.rounds,
     };
@@ -1608,6 +1648,7 @@ pub fn annotate_saved(teams: &Arc<TeamManager>, entries: &mut [(u32, crate::rest
         entry.agent_max_messages = team.max_messages;
         entry.agent_idle_check = team.idle_check_minutes;
         entry.agent_sandbox = team.sandbox_cfg.is_some();
+        entry.agent_vm = team.vm;
         entry.agent_kind = team.kind;
         entry.agent_rounds = team.rounds;
         entry.agent_chat_folder = team.chat_folder.clone();
@@ -1676,6 +1717,7 @@ pub fn agent_team_restore(
         max_messages: first.agent_max_messages,
         idle_check_minutes: first.agent_idle_check,
         sandbox: first.agent_sandbox,
+        vm: Some(first.agent_vm),
         kind: first.agent_kind,
         rounds: if first.agent_rounds > 0 {
             first.agent_rounds
